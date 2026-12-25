@@ -1,0 +1,60 @@
+name: Signal Desk Video
+on:
+  workflow_dispatch:
+    inputs:
+      clips:
+        description: 'Ordered files in video-inputs/, comma-separated'
+        required: true
+      script:
+        description: 'Hindi captions, one per clip, separated by |'
+        required: true
+      dry_run:
+        description: 'Allow JPG/PNG stills as test footage'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install renderer
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg fonts-noto-core
+      - name: Assemble vertical MP4
+        env:
+          CLIPS: ${{ inputs.clips }}
+          SCRIPT: ${{ inputs.script }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess as sp
+          names = [x.strip() for x in os.environ['CLIPS'].split(',')]
+          captions = [x.strip() for x in os.environ['SCRIPT'].split('|')]
+          dry = os.environ['DRY_RUN'] == 'true'
+          assert 1 <= len(names) <= 10 and len(names) == len(captions)
+          root = pathlib.Path('video-inputs').resolve()
+          for i,(name,caption) in enumerate(zip(names,captions)):
+              assert re.fullmatch(r'[A-Za-z0-9_-]+[.](mp4|webm|gif|jpg|jpeg|png)',name,re.I)
+              p = root / name
+              assert p.is_file() and p.resolve().parent == root and p.stat().st_size <= 25_000_000
+              still = p.suffix.lower() in {'.jpg','.jpeg','.png'}
+              assert dry or not still, 'Production mode requires moving clips'
+              assert 0 < len(caption) <= 180 and all(ord(c) >= 32 for c in caption)
+              caption = caption.replace(chr(92),'／').replace('{','(').replace('}',')')
+              pathlib.Path('caption.srt').write_text('1\n00:00:00,000 --> 00:00:04,000\n'+('DRY RUN • ' if dry else '')+caption+'\n',encoding='utf-8')
+              args = ['-loop','1'] if still else ['-stream_loop','-1']
+              vf = "scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,subtitles=caption.srt:force_style='Fontname=Noto Sans Devanagari,FontSize=16,MarginV=30,Outline=2'"
+              sp.run(['ffmpeg','-nostdin','-v','error','-y',*args,'-i',str(p),'-t','4','-map','0:v:0','-an','-vf',vf,'-c:v','libx264','-pix_fmt','yuv420p',f'part{i}.mp4'],check=True)
+          pathlib.Path('parts.txt').write_text(''.join(f'file part{i}.mp4\n' for i in range(len(names))))
+          sp.run(['ffmpeg','-nostdin','-v','error','-f','concat','-safe','1','-i','parts.txt','-c','copy','-movflags','+faststart','signal-desk.mp4'],check=True)
+          p = json.loads(sp.check_output(['ffprobe','-v','error','-show_streams','-show_format','-of','json','signal-desk.mp4']))
+          assert (p['streams'][0]['width'],p['streams'][0]['height']) == (720,1280)
+          assert abs(float(p['format']['duration'])-4*len(names)) < 0.2
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signal-desk-video
+          path: signal-desk.mp4
+          retention-days: 1
