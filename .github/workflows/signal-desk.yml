@@ -63,11 +63,13 @@ jobs:
             except (OSError,ET.ParseError): pass
            uniq={x[2]:x for x in out}; return [{'id':i+1,'date':d.isoformat(),'headline':t,'source':u} for i,(d,t,u) in enumerate(sorted(uniq.values(),reverse=True)[:10])]
           def routes():
-           p=[]; key=E.get('OPENROUTER_API_KEY')
+           p=[]; extra=[]; key=E.get('OPENROUTER_API_KEY')
            if key:
             try:
              ms=api('https://openrouter.ai/api/v1/models')['data']; ids=sorted(m['id'] for m in ms if m['id'].endswith(':free') and all(float(m.get('pricing',{}).get(a,1))==0 for a in ('prompt','completion')))
-             for m in sorted(ids,key=lambda m:(m not in ('openai/gpt-oss-120b:free','openai/gpt-oss-20b:free'),m))[:2]: p.append(('OpenRouter','https://openrouter.ai/api/v1/chat/completions',key,m))
+             ranked=sorted(ids,key=lambda m:(m not in ('openai/gpt-oss-120b:free','openai/gpt-oss-20b:free'),m))
+             for m in ranked[:2]: p.append(('OpenRouter','https://openrouter.ai/api/v1/chat/completions',key,m))
+             for m in ranked[2:]: extra.append(('OpenRouter','https://openrouter.ai/api/v1/chat/completions',key,m))
             except Exception: pass
            for name,url,keyvar in [('Gemini','https://generativelanguage.googleapis.com/v1beta/openai/chat/completions','GEMINI_API_KEY'),('Groq','https://api.groq.com/openai/v1/chat/completions','GROQ_API_KEY')]:
             n=name.upper(); key=E.get(keyvar); m=E.get(n+'_MODEL')
@@ -83,7 +85,7 @@ jobs:
            # Enable only for a Workers Free account; Workers Paid can bill overages.
            if key and m and E.get('CLOUDFLARE_FREE_ONLY')=='true' and len(account)==32 and all(c in '0123456789abcdefABCDEF' for c in account):
             p.append(('Cloudflare',f'https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions',key,m))
-           return p
+           return p + extra[:6]
           blocked=set()
           def brain(pool,prompt,payload,exclude=None):
            for name,url,key,m in pool:
