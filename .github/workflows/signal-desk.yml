@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [smoke, scan, telegram]
+        options: [smoke, scan, telegram, glm-test]
         default: smoke
   schedule:
     - cron: '17 2 * * *'
@@ -67,6 +67,8 @@ jobs:
            if key:
             try:
              ms=api('https://openrouter.ai/api/v1/models')['data']; ids=sorted(m['id'] for m in ms if m['id'].endswith(':free') and all(float(m.get('pricing',{}).get(a,1))==0 for a in ('prompt','completion')))
+             glm='z-ai/glm-5.3:free'
+             if glm in ids: p.append(('OpenRouter','https://openrouter.ai/api/v1/chat/completions',key,glm)); ids.remove(glm)
              ranked=sorted(ids,key=lambda m:(m not in ('openai/gpt-oss-120b:free','openai/gpt-oss-20b:free'),m))
              for m in ranked[:2]: p.append(('OpenRouter','https://openrouter.ai/api/v1/chat/completions',key,m))
              for m in ranked[2:]: extra.append(('OpenRouter','https://openrouter.ai/api/v1/chat/completions',key,m))
@@ -124,6 +126,11 @@ jobs:
             else:return 'idle',None
             api(url+'sendMessage',{'chat_id':int(owner),'text':answer[:3900],'link_preview_options':{'is_disabled':True}}); return status,None
            except Exception:return 'telegram_error',None
+          if E.get('MODE')=='glm-test':
+           glm=[r for r in routes() if r[0]=='OpenRouter' and r[3]=='z-ai/glm-5.3:free']
+           text,_=brain(glm,'Reply with the word OK only.',{})
+           if not text: sys.exit('GLM test failed: no usable response')
+           print('GLM test passed: usable response');sys.exit()
           if E.get('MODE')=='smoke':
            assert brain([], '', {})==(None,None); assert bool(re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+','123:abc')); print('Smoke checks passed');sys.exit()
           try:
@@ -136,6 +143,7 @@ jobs:
            lines.append(json.dumps({'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'outcome':status}));D.write_text('\n'.join(lines)+'\n')
           PY
       - name: Save operational diary
+        if: ${{ inputs.mode != 'glm-test' }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
