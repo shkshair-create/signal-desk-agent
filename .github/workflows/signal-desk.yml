@@ -36,6 +36,7 @@ jobs:
           GROQ_MODEL: ${{ vars.GROQ_MODEL }}
           GROQ_FREE_ONLY: ${{ vars.GROQ_FREE_ONLY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
           NVIDIA_TRIAL_ONLY: ${{ vars.NVIDIA_TRIAL_ONLY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -74,9 +75,9 @@ jobs:
            if key and E.get('GROQ_FREE_ONLY')=='true':
             m='openai/gpt-oss-120b'
             if not any(n=='Groq' and model==m for n,_,_,model in p):p.append(('Groq','https://api.groq.com/openai/v1/chat/completions',key,m))
-           key=E.get('NVIDIA_API_KEY')
-           if key and E.get('NVIDIA_TRIAL_ONLY')=='true':
-            p.append(('NVIDIA','https://integrate.api.nvidia.com/v1/chat/completions',key,'meta/llama-3.3-70b-instruct'))
+           key=E.get('NVIDIA_API_KEY'); m=E.get('NVIDIA_MODEL')
+           if key and m and E.get('NVIDIA_TRIAL_ONLY')=='true':
+            p.append(('NVIDIA','https://integrate.api.nvidia.com/v1/chat/completions',key,m))
            return p
           blocked=set()
           def brain(pool,prompt,payload,exclude=None):
