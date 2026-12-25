@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [smoke, scan, telegram, glm-test, nvidia-test]
+        options: [smoke, scan, telegram, glm-test, nvidia-test, cohere-test]
         default: smoke
   schedule:
     - cron: '17 2 * * *'
@@ -38,6 +38,7 @@ jobs:
           CLOUDFLARE_FREE_ONLY: ${{ vars.CLOUDFLARE_FREE_ONLY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
+          COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
           NVIDIA_TRIAL_ONLY: ${{ vars.NVIDIA_TRIAL_ONLY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -87,7 +88,9 @@ jobs:
            # Enable only for a Workers Free account; Workers Paid can bill overages.
            if key and m and E.get('CLOUDFLARE_FREE_ONLY')=='true' and len(account)==32 and all(c in '0123456789abcdefABCDEF' for c in account):
             p.append(('Cloudflare',f'https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions',key,m))
-           return p + extra[:6]
+           key=E.get('COHERE_API_KEY')
+           cohere=[('Cohere','https://api.cohere.ai/compatibility/v1/chat/completions',key,'command-a-03-2025')] if key else []
+           return p + extra[:6] + cohere
           blocked=set()
           def brain(pool,prompt,payload,exclude=None):
            for name,url,key,m in pool:
@@ -126,8 +129,8 @@ jobs:
             else:return 'idle',None
             api(url+'sendMessage',{'chat_id':int(owner),'text':answer[:3900],'link_preview_options':{'is_disabled':True}}); return status,None
            except Exception:return 'telegram_error',None
-          if E.get('MODE') in ('glm-test','nvidia-test'):
-           mode=E['MODE']; wanted={'glm-test':('OpenRouter','z-ai/glm-5.3:free'),'nvidia-test':('NVIDIA',E.get('NVIDIA_MODEL'))}[mode]
+          if E.get('MODE') in ('glm-test','nvidia-test','cohere-test'):
+           mode=E['MODE']; wanted={'cohere-test':('Cohere','command-a-03-2025'),'glm-test':('OpenRouter','z-ai/glm-5.3:free'),'nvidia-test':('NVIDIA',E.get('NVIDIA_MODEL'))}[mode]
            route=next((r for r in routes() if (r[0],r[3])==wanted),None)
            if not route: sys.exit(mode+': no eligible route (check provider key, catalog and settings)')
            _,url,key,model=route
@@ -152,7 +155,7 @@ jobs:
            lines.append(json.dumps({'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'outcome':status}));D.write_text('\n'.join(lines)+'\n')
           PY
       - name: Save operational diary
-        if: ${{ inputs.mode != 'glm-test' && inputs.mode != 'nvidia-test' }}
+        if: ${{ inputs.mode != 'glm-test' && inputs.mode != 'nvidia-test' && inputs.mode != 'cohere-test' }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
