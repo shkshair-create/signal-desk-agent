@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [smoke, scan, telegram, glm-test]
+        options: [smoke, scan, telegram, glm-test, nvidia-test]
         default: smoke
   schedule:
     - cron: '17 2 * * *'
@@ -126,11 +126,20 @@ jobs:
             else:return 'idle',None
             api(url+'sendMessage',{'chat_id':int(owner),'text':answer[:3900],'link_preview_options':{'is_disabled':True}}); return status,None
            except Exception:return 'telegram_error',None
-          if E.get('MODE')=='glm-test':
-           glm=[r for r in routes() if r[0]=='OpenRouter' and r[3]=='z-ai/glm-5.3:free']
-           text,_=brain(glm,'Reply with the word OK only.',{})
-           if not text: sys.exit('GLM test failed: no usable response')
-           print('GLM test passed: usable response');sys.exit()
+          if E.get('MODE') in ('glm-test','nvidia-test'):
+           mode=E['MODE']; wanted={'glm-test':('OpenRouter','z-ai/glm-5.3:free'),'nvidia-test':('NVIDIA',E.get('NVIDIA_MODEL'))}[mode]
+           route=next((r for r in routes() if (r[0],r[3])==wanted),None)
+           if not route: sys.exit(mode+': no eligible route (check provider key, catalog and settings)')
+           _,url,key,model=route
+           payload={'model':model,'max_tokens':1024,'messages':[{'role':'user','content':'Reply with the word OK only.'}],'stream':False}
+           if mode=='nvidia-test': payload['chat_template_kwargs']={'enable_thinking':False}
+           try:
+            result=api(url,payload,key)
+           except urllib.error.HTTPError as exc: sys.exit(mode+': HTTP '+str(exc.code))
+           except Exception as exc: sys.exit(mode+': '+type(exc).__name__)
+           choices=result.get('choices') or []
+           if not choices or not (choices[0].get('message',{}).get('content') or '').strip(): sys.exit(mode+': no usable response')
+           print(mode+': usable response');sys.exit()
           if E.get('MODE')=='smoke':
            assert brain([], '', {})==(None,None); assert bool(re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+','123:abc')); print('Smoke checks passed');sys.exit()
           try:
@@ -143,7 +152,7 @@ jobs:
            lines.append(json.dumps({'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'outcome':status}));D.write_text('\n'.join(lines)+'\n')
           PY
       - name: Save operational diary
-        if: ${{ inputs.mode != 'glm-test' }}
+        if: ${{ inputs.mode != 'glm-test' && inputs.mode != 'nvidia-test' }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
