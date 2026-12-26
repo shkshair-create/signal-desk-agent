@@ -1,0 +1,29 @@
+name: Cloudflare draft mocks
+on:
+  push:
+    branches: [cloudflare-worker-draft]
+permissions:
+  contents: read
+jobs:
+  mocks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Run offline command mocks
+        run: |
+          node --check cloudflare-worker-draft.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { classify, makeReply } from './cloudflare-commands.mjs';
+          for (const [input, expected] of Object.entries({
+            'NEWS NIKALO': '/scan', 'scan    karo': '/scan', 'khabrein dikhao': '/scan',
+            'kya haal': '/start', 'haal bata': '/start', 'madad': '/help',
+            '/start': '/start', '/help': '/help', '/scan': '/scan', 'hello': 'casual'
+          })) assert.equal(classify(input), expected);
+          const mock = {scan: async () => 'stub headlines', casual: async () => 'stub answer'};
+          assert.equal(await makeReply('scan karo', mock), 'stub headlines');
+          assert.equal(await makeReply('hello', mock), 'stub answer');
+          assert.equal(await makeReply(' ', mock), null);
+          assert.match(await makeReply('hello', {...mock, casual: async () => null}), /try karo/);
+          JS
