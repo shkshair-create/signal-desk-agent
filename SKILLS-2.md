@@ -56,3 +56,6 @@ Type `status3p:` then add separate lines beginning `progress:`, `plans:` and `pr
 
 ## Weekly counts
 Send `hafte ka hisaab`, `weekly` or `weekly counts`. Reports seven UTC calendar days: logical scan attempts, confirmed owner command/photo replies (not scheduled reminders), and successful runs of the public video workflow. Counters start when deployed; historical scans/replies are not backfilled. Only date-level numerical counts are saved. Video totals use the public GitHub Actions endpoint, without a key; an unavailable total is labeled.
+
+## Dummy data (upstream adaptation)
+Try `dummydata: csv 5` or `dummydata: json 5` (1–20 rows). Generates deterministic, synthetic item fixtures for testing, with no personal data, file writes, executable output, external calls or keys. Inspired by [Pawel Huryn’s MIT-licensed Dummy Dataset skill](https://github.com/phuryn/pm-skills/tree/main/pm-execution/skills/dummy-dataset).
