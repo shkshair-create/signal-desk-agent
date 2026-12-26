@@ -83,3 +83,6 @@ Use `video status`, `render status`, or `upload status`. Reads the latest main-b
 
 ## Clean link (upstream adaptation)
 Use `clean link: <http or https URL>` to remove common campaign parameters without visiting the link. Obvious signed or token-bearing links are refused unchanged. This narrow implementation is inspired by [ClearURLs](https://github.com/ClearURLs/Addon) (LGPL-3.0); no upstream code or rules were imported. It does not make a link safe or remove every tracking mechanism.
+
+## Read-only repository links
+In the owner chat use `repo`, `repo files`, `repo prs`, `repo runs` or `repo commits`. Returns fixed public GitHub links. No external requests, writes, deletes, or private backup access.
