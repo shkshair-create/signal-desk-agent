@@ -224,6 +224,7 @@ jobs:
           from idea_bank import Ideas
           from timezone_tool import timezone_reply
           from ddg_research import research_lookup
+          from local_calculator import calc_reply
           def telegram():
            token=E.get('TELEGRAM_BOT_TOKEN',''); owner=E.get('TELEGRAM_CHAT_ID',''); state=pathlib.Path('telegram-offset.txt'); off=int(state.read_text()) if state.exists() else 0
            if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not owner.isdecimal():return 'telegram_not_configured',None
@@ -263,6 +264,8 @@ jobs:
              except Exception:answer='Bhai, encrypted idea bank abhi available nahi hai.'
             elif re.match(r'^(?:research|duckduckgo)\s*:',text,re.I):
              status='duckduckgo_research'; answer=research_lookup(text.split(':',1)[1],raw_api)
+            elif re.match(r'^calc\s*:',text,re.I):
+             status='local_calculator'; answer=calc_reply(text)
             elif re.match(r'^timezone\s*:',text,re.I):
              status='timezone_tool'; answer=timezone_reply(text)
             elif re.match(r'^dummydata\s*:',text,re.I):
