@@ -1,0 +1,40 @@
+name: Shorts metadata isolated mocks
+on:
+  push:
+    branches: [shorts-metadata-mock, main]
+    paths: ['shorts_metadata.py', '.github/workflows/shorts-metadata-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock reviewed Shorts output and owner routing
+        run: |
+          python3 - <<'PY'
+          import ast,json,pathlib,re,tempfile
+          from unittest.mock import Mock
+          from shorts_metadata import shorts_metadata
+          valid=json.dumps(dict(title='A useful title',description='A clear description',tags=['test','shorts']))
+          brain=Mock(return_value=(valid,'author')); review=Mock(return_value=None)
+          assert shorts_metadata('A sample topic',[],brain,review) is None and review.called
+          review.return_value='{"title":"only"}'
+          assert shorts_metadata('A sample topic',[],brain,review) is None
+          review.return_value=valid
+          assert 'Tags: test, shorts' in shorts_metadata('A sample topic',[],brain,review)
+          code=pathlib.Path('.github/workflows/signal-desk.yml').read_text().split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          t=ast.parse('\n'.join(l[10:] for l in code.splitlines()))
+          keep=[n for n in t.body if isinstance(n,ast.FunctionDef) and n.name in ('telegram','telegram_command')]
+          with tempfile.TemporaryDirectory() as d:
+              root=pathlib.Path(d)
+              u={'update_id':1,'message':{'chat':{'id':42,'type':'private'},'text':'shorts: a sample topic'}}
+              api=Mock(side_effect=[{'result':[u]},{'ok':True}]); gate=Mock(return_value=valid)
+              ns=dict(pathlib=Mock(Path=lambda name:root/name),re=re,api=api,review_work=gate,watchdog=Mock(),routes=lambda **kw:[],brain=brain,shorts_metadata=shorts_metadata,E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'})
+              exec(compile(ast.Module(body=keep,type_ignores=[]),'<isolated>','exec'),ns)
+              assert ns['telegram']()==('shorts_metadata',None)
+              assert 'Title: A useful title' in api.call_args.args[1]['text'];gate.assert_called_once()
+          print('PASS: isolated Shorts metadata, independent review gate and owner routing; no network calls')
+          PY

@@ -225,6 +225,7 @@ jobs:
           from timezone_tool import timezone_reply
           from ddg_research import research_lookup
           from local_calculator import calc_reply
+          from shorts_metadata import shorts_metadata
           def telegram():
            token=E.get('TELEGRAM_BOT_TOKEN',''); owner=E.get('TELEGRAM_CHAT_ID',''); state=pathlib.Path('telegram-offset.txt'); off=int(state.read_text()) if state.exists() else 0
            if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not owner.isdecimal():return 'telegram_not_configured',None
@@ -266,6 +267,14 @@ jobs:
              status='duckduckgo_research'; answer=research_lookup(text.split(':',1)[1],raw_api)
             elif re.match(r'^calc\s*:',text,re.I):
              status='local_calculator'; answer=calc_reply(text)
+            elif re.match(r'^shorts\s*:',text,re.I):
+             status='shorts_metadata_unavailable'
+             topic=text.split(':',1)[1].strip()
+             if not topic:answer='Bhai, use shorts: <video topic and facts>'
+             else:
+              answer=shorts_metadata(topic,routes(include_cohere=False),brain,lambda p,d,m,c:review_work(watchdog,p,d,m,c))
+              if answer:status='shorts_metadata'
+              else:answer='Bhai, reviewed Shorts metadata confirm nahi hui.'
             elif re.match(r'^timezone\s*:',text,re.I):
              status='timezone_tool'; answer=timezone_reply(text)
             elif re.match(r'^dummydata\s*:',text,re.I):

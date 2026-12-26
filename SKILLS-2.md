@@ -71,3 +71,6 @@ Use `research: solar eclipse` or `duckduckgo: solar eclipse`. Returns a sourced 
 
 ## Calculator (upstream adaptation)
 Use `calc: (12+3)/5` for bounded arithmetic with numbers, +, -, *, / and parentheses. Results are exact fractions where needed. No code evaluation, package installs, credentials or network. Inspired by the MIT-licensed [MCP Calculator](https://github.com/githejie/mcp-server-calculator), implemented locally.
+
+## Shorts metadata
+Use `shorts: <video topic and supported facts>` for a title, description and tags draft. A different free-only provider must approve before the bot shows output; missing or invalid review fails closed. No publishing or video changes.
