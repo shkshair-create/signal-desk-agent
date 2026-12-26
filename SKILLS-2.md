@@ -47,3 +47,6 @@ Use `review: <draft>` or `important: <text>` in the private owner chat. The news
 
 ## OmniRoute image pin
 Production uses the official OmniRoute 3.8.56 Docker image pinned to its manifest digest. Review the upstream release and registry digest together for future upgrades. Direct free-only fallback remains enabled.
+
+## Owner reminders
+In the private owner chat: `reminder: 19:00 - call home` or `shaam 7 baje yaad dila: call home`. Times are Asia/Kolkata; if today's time has passed, it uses tomorrow. Delivery waits for a scheduled poll, which can be delayed. The public repo stores only authenticated ciphertext, not notes or due times. Rotating the bot token makes old pending reminders unreadable; re-enter them. Failed sends stay pending; a crash or failed state push can cause a repeated delivery.
