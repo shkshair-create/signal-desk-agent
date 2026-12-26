@@ -65,3 +65,6 @@ Send `idea: <note>` to save and `ideas` to list in the configured private owner 
 
 ## Timezone conversion (upstream adaptation)
 Use `timezone: 2026-12-26 19:00 Asia/Kolkata -> Europe/London`. Uses the supplied date and IANA zones, shows the converted date and offset, and refuses ambiguous or nonexistent local times at daylight-saving transitions. This local standard-library implementation has no MCP server, credentials or network calls. Inspired by the [MCP Time server](https://github.com/modelcontextprotocol/servers/tree/main/src/time).
+
+## DuckDuckGo research lookup
+Use `research: solar eclipse` or `duckduckgo: solar eclipse`. Returns a sourced DuckDuckGo Instant Answer excerpt and up to three unverified related leads, if available, plus the full DuckDuckGo results link. It does not crawl or independently corroborate claims. No keys or alternate search engine; do not search for private material.
