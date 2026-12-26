@@ -53,3 +53,6 @@ In the private owner chat: `reminder: 19:00 - call home` or `shaam 7 baje yaad d
 
 ## 3P status draft (upstream adaptation)
 Type `status3p:` then add separate lines beginning `progress:`, `plans:` and `problems:`. The bot formats only the facts supplied; missing sections are marked. This is a draft sent only back to the owner, with no connectors, external fetches or API keys. For independent AI review, use `review:` on the result. Inspired by [Anthropic's internal-comms skill](https://github.com/anthropics/skills/tree/main/skills/internal-comms) (Apache-2.0); local implementation written for Signal Desk.
+
+## Weekly counts
+Send `hafte ka hisaab`, `weekly` or `weekly counts`. Reports seven UTC calendar days: logical scan attempts, confirmed owner command/photo replies (not scheduled reminders), and successful runs of the public video workflow. Counters start when deployed; historical scans/replies are not backfilled. Only date-level numerical counts are saved. Video totals use the public GitHub Actions endpoint, without a key; an unavailable total is labeled.

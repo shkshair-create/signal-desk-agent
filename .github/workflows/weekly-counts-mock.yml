@@ -1,0 +1,42 @@
+name: Weekly counts isolated mocks
+on:
+  push:
+    branches: [weekly-counts-mock, main]
+    paths: ['weekly_counts.py', '.github/workflows/weekly-counts-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock weekly counters and video response
+        run: |
+          python3 - <<'PY'
+          import ast,datetime as dt,pathlib,re,tempfile
+          from unittest.mock import Mock
+          from weekly_counts import Counts
+          with tempfile.TemporaryDirectory() as d:
+              root=pathlib.Path(d); s=Counts(root/'activity-counts.json')
+              now=dt.datetime(2026,12,26,tzinfo=dt.timezone.utc)
+              s.add('scans',now-dt.timedelta(days=7));s.add('scans',now-dt.timedelta(days=6));s.add('replies',now)
+              fetch=Mock(return_value={'total_count':3})
+              result=s.summary(now,fetch)
+              assert 'scan attempts 1, confirmed command replies 1, successful video runs 3' in result
+              assert '2026-12-20..2026-12-26' in fetch.call_args.args[0]
+              assert 'unavailable' in s.summary(now,Mock(side_effect=OSError))
+              src=pathlib.Path('.github/workflows/signal-desk.yml').read_text()
+              assert 'git add -- activity-counts.json' in src
+              code=src.split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+              t=ast.parse('\n'.join(l[10:] for l in code.splitlines()))
+              keep=[n for n in t.body if isinstance(n,ast.FunctionDef) and n.name in ('telegram','telegram_command')]
+              u={'update_id':1,'message':{'chat':{'id':42,'type':'private'},'text':'hafte ka hisaab'}}
+              api=Mock(side_effect=[{'result':[u]},{'ok':True}]); metric=Mock()
+              ns=dict(pathlib=Mock(Path=lambda name:root/name),re=re,api=api,E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'},Counts=Counts,datetime=dt,raw_api=fetch,metric=metric)
+              exec(compile(ast.Module(body=keep,type_ignores=[]),'<isolated>','exec'),ns)
+              assert ns['telegram']()==('weekly_counts',None)
+              assert 'successful video runs 3' in api.call_args.args[1]['text'];metric.assert_called_once_with('replies')
+          print('PASS: isolated weekly counts, boundary dates, owner routing and mocked video API; no network calls')
+          PY
