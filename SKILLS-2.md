@@ -74,3 +74,6 @@ Use `calc: (12+3)/5` for bounded arithmetic with numbers, +, -, *, / and parenth
 
 ## Shorts metadata
 Use `shorts: <video topic and supported facts>` for a title, description and tags draft. A different free-only provider must approve before the bot shows output; missing or invalid review fails closed. No publishing or video changes.
+
+## Calendar event text (upstream adaptation)
+Use `calendar: 2026-12-26 19:00 | 30 | Plan next video` (IST, minutes). Copy the returned text into an `.ics` file and import it manually. No invitation, calendar connection, file persistence or network calls. This narrow local implementation was inspired by [PyCalendar icalendar](https://github.com/PyCalendar/icalendar) (BSD-2-Clause); no upstream code is installed.
