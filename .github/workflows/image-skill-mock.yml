@@ -1,7 +1,7 @@
 name: Image skill isolated mocks
 on:
   push:
-    branches: [image-skill-mock, main]
+    branches: [image-skill-mock, telegram-queue-mock, main]
     paths: ['image_skill.py', '.github/workflows/image-skill-mock.yml', '.github/workflows/signal-desk.yml']
 permissions:
   contents: read
