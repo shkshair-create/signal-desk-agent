@@ -1,0 +1,27 @@
+name: Scan retry isolated mocks
+on:
+  push:
+    branches: [scan-retry-mock, main]
+    paths: ['scan_retry.py', '.github/workflows/scan-retry-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock bounded scan retry
+        run: |
+          python3 - <<'PY'
+          from unittest.mock import Mock
+          from scan_retry import run_scan
+          f=Mock(side_effect=[('no_drafter',None),('reviewed','draft')])
+          assert run_scan(f)==('reviewed','draft') and f.call_count==2
+          f=Mock(return_value=('not_approved',None))
+          assert run_scan(f)==('not_approved',None) and f.call_count==1
+          f=Mock(side_effect=TimeoutError)
+          assert run_scan(f)==('scan_network_error',None) and f.call_count==2
+          print('PASS: isolated bounded scan retries; no network calls')
+          PY
