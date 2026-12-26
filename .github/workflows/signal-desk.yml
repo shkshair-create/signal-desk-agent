@@ -89,14 +89,11 @@ jobs:
           def routes(include_cohere=False):
            p=[]; extra=[]; key=E.get('OPENROUTER_API_KEY')
            if key:
-            try:
-             ms=api('https://openrouter.ai/api/v1/models')['data']; ids=sorted(m['id'] for m in ms if m['id'].endswith(':free') and all(float(m.get('pricing',{}).get(a,1))==0 for a in ('prompt','completion')))
-             glm='z-ai/glm-5.3:free'
-             if glm in ids: p.append(('OpenRouter','https://openrouter.ai/api/v1/chat/completions',key,glm)); ids.remove(glm)
-             ranked=sorted(ids,key=lambda m:(m not in ('openai/gpt-oss-120b:free','openai/gpt-oss-20b:free'),m))
-             for m in ranked[:2]: p.append(('OpenRouter','https://openrouter.ai/api/v1/chat/completions',key,m))
-             for m in ranked[2:]: extra.append(('OpenRouter','https://openrouter.ai/api/v1/chat/completions',key,m))
-            except Exception: pass
+            # Existing chain snapshot, 2026-12-26. All NEW IDs must pass discovery first.
+            baseline=["z-ai/glm-5.3:free","google/gemma-4-26b-a4b-it:free","google/gemma-4-31b-it:free","liquid/lfm-3-1.7b:free","nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free","nvidia/nemotron-3-ultra-550b-a55b:free","nvidia/nemotron-3.5-lightning:free","nvidia/nemotron-3.5-super-vl:free","particle-ai/particle-1:free"]
+            for index,model in enumerate(baseline):
+             route=('OpenRouter','https://openrouter.ai/api/v1/chat/completions',key,model)
+             (p if index<3 else extra).append(route)
            for name,url,keyvar in [('Gemini','https://generativelanguage.googleapis.com/v1beta/openai/chat/completions','GEMINI_API_KEY'),('Groq','https://api.groq.com/openai/v1/chat/completions','GROQ_API_KEY')]:
             n=name.upper(); key=E.get(keyvar); m=E.get(n+'_MODEL')
             if key and m and E.get(n+'_FREE_ONLY')=='true':p.append((name,url,key,m))
@@ -154,7 +151,9 @@ jobs:
              data={'model':alias,'max_tokens':1050,'messages':[{'role':'system','content':prompt},{'role':'user','content':json.dumps(payload,ensure_ascii=False)}],'stream':False}
              if alias.startswith('sdnvidia/'):data['chat_template_kwargs']={'enable_thinking':False}
              rq=urllib.request.Request(self.base+'/v1/chat/completions',json.dumps(data).encode(),{'Content-Type':'application/json','Authorization':'Bearer '+self.key})
-             with urllib.request.urlopen(rq,timeout=25 if E.get('MODE')=='router-test' else 7) as resp:text=json.load(resp)['choices'][0]['message']['content']
+             with urllib.request.urlopen(rq,timeout=25 if E.get('MODE')=='router-test' else 7) as resp:result=json.load(resp)
+             watchdog.validate_response(selected_route,result)
+             text=result['choices'][0]['message']['content']
              if isinstance(text,str) and text.strip():return text,model
             except urllib.error.HTTPError as e:
              message=e.read(4096).decode(errors='replace').lower()
