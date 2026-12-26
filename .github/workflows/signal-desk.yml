@@ -219,12 +219,25 @@ jobs:
            token=E.get('TELEGRAM_BOT_TOKEN',''); owner=E.get('TELEGRAM_CHAT_ID',''); state=pathlib.Path('telegram-offset.txt'); off=int(state.read_text()) if state.exists() else 0
            if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not owner.isdecimal():return 'telegram_not_configured',None
            url='https://api.telegram.org/bot'+token+'/'
-           def handle(text):
+           def handle(text, update_id):
             cmd=telegram_command(text)
             if cmd=='/scan':
              status,draft=run_scan(job); answer=draft or 'Bhai, abhi reviewed draft nahi bana: '+status
             elif cmd in ('/start','/help'):
              status='help'; answer='Bhai, /scan bhejo. Main fresh stories se Hindi script plan banaunga; YouTube pe kuch post nahi hoga.'
+            elif re.match(r'^(?:reminder:|(?:subah|dopahar|shaam|raat)\s+\d[^\n]*\byaad\s+dila)',text,re.I):
+             from owner_reminders import ReminderStore, parse_reminder, ZONE
+             import datetime as dt
+             status='reminder_unavailable'
+             try:
+              parsed=parse_reminder(text,dt.datetime.now(dt.timezone.utc))
+              if not parsed:raise ValueError('unsupported reminder')
+              due,note=parsed
+              ReminderStore(pathlib.Path('owner-reminders.enc'),token).add(update_id,due,note)
+              when=dt.datetime.fromtimestamp(due,ZONE).strftime('%d %b %H:%M IST')
+              status='reminder_saved'; answer='Bhai, reminder set: '+when
+             except (ValueError,ImportError):answer='Bhai, reminder set nahi hua. Try: reminder: 19:00 - kaam'
+             except Exception:answer='Bhai, reminder storage unavailable hai.'
             elif text.lower().startswith(('review:', 'important:')):
              material=text.split(':',1)[1].strip()
              status='review_unavailable'
@@ -261,6 +274,16 @@ jobs:
            from time import monotonic
            deadline=monotonic()+240
            status='idle'
+           def remind_due():
+            from owner_reminders import ReminderStore
+            import datetime as dt
+            def send(text):
+             receipt=api(url+'sendMessage',{'chat_id':int(owner),'text':text,'link_preview_options':{'is_disabled':True}})
+             if receipt.get('ok') is not True:raise RuntimeError('Reminder reply unconfirmed')
+            ReminderStore(pathlib.Path('owner-reminders.enc'),token).deliver(dt.datetime.now(dt.timezone.utc),send)
+           if pathlib.Path('owner-reminders.enc').exists():
+            try:remind_due()
+            except Exception:print('Reminder delivery or storage unconfirmed')
            try:
             updates=api(url+'getUpdates',{'offset':off,'limit':50,'timeout':0,'allowed_updates':['message']})['result']
             for u in sorted(updates,key=lambda item:item['update_id']):
@@ -270,7 +293,7 @@ jobs:
              msg=u.get('message',{}); chat=msg.get('chat',{}); incoming=msg.get('text','')
              if str(chat.get('id'))==owner and chat.get('type')=='private':
               if isinstance(incoming,str) and incoming.strip():
-               status,_=handle(incoming.strip())
+               status,_=handle(incoming.strip(),update_id)
               elif isinstance(msg.get('photo'),list) and msg['photo']:
                try:description=describe_photo(msg['photo'],token,api,raw_api,watchdog)
                except Exception:description=None
@@ -346,7 +369,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          for f in diary.jsonl telegram-offset.txt free-only-state.json free-only-events.jsonl health-events.jsonl health-last-report.txt; do [ ! -f "$f" ] || git add -- "$f"; done
+          for f in diary.jsonl telegram-offset.txt free-only-state.json free-only-events.jsonl health-events.jsonl health-last-report.txt owner-reminders.enc; do [ ! -f "$f" ] || git add -- "$f"; done
           if ! git diff --cached --quiet; then
             git commit -m 'Record Signal Desk operational status'
             target="refs/heads/$GITHUB_REF_NAME"
