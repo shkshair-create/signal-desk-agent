@@ -53,6 +53,9 @@ jobs:
           import os,json,urllib.request,urllib.error,xml.etree.ElementTree as ET,datetime,email.utils,pathlib,re,sys
           E=os.environ
           D=pathlib.Path('diary.jsonl')
+          from daily_health import record as health_record, maybe_daily
+          def health_event(name,model,ok):
+           health_record(name,model,ok,mode=E.get('MODE',''))
           def req(url,data=None,key=None,limit=1500000):
            h={'User-Agent':'SignalDesk/1.0','Content-Type':'application/json'}
            if key:
@@ -154,7 +157,9 @@ jobs:
              with urllib.request.urlopen(rq,timeout=25 if E.get('MODE')=='router-test' else 7) as resp:result=json.load(resp)
              watchdog.validate_response(selected_route,result)
              text=result['choices'][0]['message']['content']
-             if isinstance(text,str) and text.strip():return text,model
+             if isinstance(text,str) and text.strip():
+              health_event(selected_route[0],model,True)
+              return text,model
             except urllib.error.HTTPError as e:
              message=e.read(4096).decode(errors='replace').lower()
              watchdog.error(selected_route,e.code,message)
@@ -163,6 +168,7 @@ jobs:
               print('Mock router HTTP',e.code,flags)
             except Exception as e:
              if E.get('MODE')=='router-test':print('Mock router exception:',type(e).__name__)
+            health_event(selected_route[0],model,False)
             return None,None
           router=Router()
           blocked=watchdog.blocked
@@ -181,10 +187,13 @@ jobs:
             try:
              result=api(url,{'model':m,'max_tokens':1050,'messages':[{'role':'system','content':prompt},{'role':'user','content':json.dumps(payload,ensure_ascii=False)}]},key)
              text=result['choices'][0]['message']['content'];
-             if isinstance(text,str) and text.strip():return text,m
+             if isinstance(text,str) and text.strip():
+              health_event(name,m,True)
+              return text,m
             except urllib.error.HTTPError as exc:
              if exc.code in (402,429):blocked.update((n,model) for n,_,_,model in pool if n==name)
             except Exception: pass
+            health_event(name,m,False)
            return None,None
           def job():
            hist=D.read_text().splitlines()[-14:] if D.exists() else []
@@ -264,6 +273,13 @@ jobs:
           try:
            status,draft=telegram() if E.get('MODE')=='telegram' else job()
           except Exception:status,draft='job_error',None
+          def send_health(text):
+           token=E.get('TELEGRAM_BOT_TOKEN',''); owner=E.get('TELEGRAM_CHAT_ID','')
+           if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not owner.isdecimal():
+            raise RuntimeError('health destination unavailable')
+           result=raw_api('https://api.telegram.org/bot'+token+'/sendMessage',{'chat_id':int(owner),'text':text,'link_preview_options':{'is_disabled':True}})
+           if not result.get('ok'):raise RuntimeError('health delivery not confirmed')
+          maybe_daily(send_health,mode=E.get('MODE',''))
           print('Signal Desk status:',status)
           if draft:print(' '+draft.replace('\n','\n '))
           if status not in ('idle','help','telegram_not_configured'):
@@ -275,7 +291,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          for f in diary.jsonl telegram-offset.txt free-only-state.json free-only-events.jsonl; do [ ! -f "$f" ] || git add -- "$f"; done
+          for f in diary.jsonl telegram-offset.txt free-only-state.json free-only-events.jsonl health-events.jsonl health-last-report.txt; do [ ! -f "$f" ] || git add -- "$f"; done
           if ! git diff --cached --quiet; then
             git commit -m 'Record Signal Desk operational status'
             target="refs/heads/$GITHUB_REF_NAME"
