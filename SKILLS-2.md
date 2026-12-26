@@ -13,8 +13,8 @@
 - Telemetry I/O failure never interrupts the original command, but can leave monitoring incomplete. A complete run crash cannot be observed as a provider attempt by this in-process skill.
 
 ## Isolated verification
-Run python3 daily_health.py --test (11 cases), then python3 -m unittest -v test_free_only (36 existing regressions).
-.github/workflows/daily-health-mock.yml runs only these offline tests and AST compilation of embedded Signal Desk Python. It has read-only repository permissions, no secrets, no live providers and no live Telegram messages. Cases cover success/failure counts, rolling window/future events, corrupt rows, production-mode gates, sanitized schema, once-per-day marker, failed delivery, start date/IST threshold, report bounds and mocked delivery with network blocked.
+Run python3 daily_health.py --test (13 cases), then python3 -m unittest -v test_free_only (36 existing regressions).
+.github/workflows/daily-health-mock.yml runs only these offline tests and AST compilation of embedded Signal Desk Python. It has read-only repository permissions, no secrets, no live providers and no live Telegram messages. Cases cover the actual brain with mock provider failure-to-success fallback and empty replies, plus success/failure counts, rolling window/future events, corrupt rows, production-mode gates, sanitized schema, once-per-day marker, failed delivery, start date/IST threshold, report bounds and mocked delivery with network blocked.
 
 ## Repository manual: smart limits and maintenance
 1. Before each maintenance run, fetch/pull the latest source main; inspect current head and concurrent work. Wait for other owner tasks to finish; never overwrite their commits. Browser-only maintenance reads latest remote files instead of claiming a local git pull.
