@@ -1,0 +1,39 @@
+name: Calendar event text isolated mocks
+on:
+  push:
+    branches: [calendar-text-mock, main]
+    paths: ['calendar_text.py', '.github/workflows/calendar-text-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock event structure and owner routing
+        run: |
+          python3 - <<'PY'
+          import ast,pathlib,re,tempfile
+          from unittest.mock import Mock
+          from calendar_text import calendar_text
+          command='calendar: 2026-12-26 19:00 | 30 | Project, planning'
+          blob=calendar_text(command)
+          assert 'DTSTART:20261226T133000Z' in blob and 'DTEND:20261226T140000Z' in blob
+          assert 'SUMMARY:Project'+chr(92)+', planning' in blob
+          assert all(len(l.encode())<=75 for l in calendar_text('calendar: 2026-12-26 19:00 | 30 | '+'é'*120).splitlines())
+          assert 'Begin' not in calendar_text('calendar: invalid')
+          s=pathlib.Path('.github/workflows/signal-desk.yml').read_text().split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          tree=ast.parse('\n'.join(l[10:] for l in s.splitlines()))
+          keep=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('telegram','telegram_command')]
+          with tempfile.TemporaryDirectory() as d:
+              root=pathlib.Path(d)
+              def update(i,owner):return {'update_id':i,'message':{'chat':{'id':owner,'type':'private'},'text':command}}
+              api=Mock(side_effect=[{'result':[update(1,43),update(2,42)]},{'ok':True}])
+              ns=dict(pathlib=Mock(Path=lambda name:root/name),re=re,api=api,calendar_text=calendar_text,E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'})
+              exec(compile(ast.Module(body=keep,type_ignores=[]),'<isolated>','exec'),ns)
+              assert ns['telegram']()==('calendar_text',None)
+              assert api.call_count==2 and 'DTSTART:20261226T133000Z' in api.call_args.args[1]['text']
+          print('PASS: isolated calendar event rendering and escaping and owner routing; no network calls')
+          PY
