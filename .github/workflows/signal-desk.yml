@@ -228,6 +228,7 @@ jobs:
           from shorts_metadata import shorts_metadata
           from calendar_text import calendar_text
           from video_status import video_status
+          from clean_link import clean_link
           def telegram():
            token=E.get('TELEGRAM_BOT_TOKEN',''); owner=E.get('TELEGRAM_CHAT_ID',''); state=pathlib.Path('telegram-offset.txt'); off=int(state.read_text()) if state.exists() else 0
            if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not owner.isdecimal():return 'telegram_not_configured',None
@@ -281,6 +282,8 @@ jobs:
              status='calendar_text'; answer=calendar_text(text)
             elif text.lower() in ('video status','render status','upload status'):
              status='video_status'; answer=video_status(raw_api)
+            elif re.match(r'^clean link\s*:',text,re.I):
+             status='clean_link'; answer=clean_link(text)
             elif re.match(r'^timezone\s*:',text,re.I):
              status='timezone_tool'; answer=timezone_reply(text)
             elif re.match(r'^dummydata\s*:',text,re.I):
