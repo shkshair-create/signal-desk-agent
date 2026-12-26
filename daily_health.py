@@ -144,6 +144,30 @@ if __name__ == '__main__':
             rows=[{'utc':self.now.isoformat(),'provider':'Groq','model':'mock-model','result':'ok'}]*2001
             (pathlib.Path(self.root)/'health-events.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
             self.event(); self.assertEqual(len(read_events(self.root)),2000)
+        def brain_namespace(self, responses):
+            import ast
+            text=pathlib.Path('.github/workflows/signal-desk.yml').read_text()
+            source=text.split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+            source='\n'.join(line[10:] for line in source.splitlines())
+            node=next(n for n in ast.parse(source).body if isinstance(n,ast.FunctionDef) and n.name=='brain')
+            import urllib.error
+            ns={'router_attempted':True,'watchdog':Mock(allowed=Mock(return_value=True)),
+                'router':Mock(ask=Mock(return_value=(None,None))), 'blocked':set(),
+                'api':Mock(side_effect=responses), 'E':{'MODE':'telegram'}, 'urllib':urllib,
+                'health_event':lambda p,m,ok:record(p,m,ok,mode='telegram',root=self.root,now=self.now)}
+            exec(compile(ast.Module(body=[node],type_ignores=[]),'isolated-brain','exec'),ns)
+            return ns
+        def test_real_brain_mock_fallback_records_both(self):
+            ns=self.brain_namespace([RuntimeError('mock timeout'),{'choices':[{'message':{'content':'mock answer'}}]}])
+            pool=[('Groq','unused','mock-only','mock-a'),('Gemini','unused','mock-only','mock-b')]
+            self.assertEqual(ns['brain'](pool,'mock',{}),('mock answer','mock-b'))
+            rows=read_events(self.root)
+            self.assertEqual([r['result'] for r in rows],['failed','ok'])
+            self.assertEqual(ns['api'].call_count,2)
+        def test_real_brain_empty_response_is_failure(self):
+            ns=self.brain_namespace([{'choices':[{'message':{'content':''}}]}])
+            self.assertEqual(ns['brain']([('Groq','unused','mock-only','mock-a')],'mock',{}),(None,None))
+            self.assertEqual(read_events(self.root)[0]['result'],'failed')
         def test_no_network_during_mock_delivery(self):
             with patch('urllib.request.urlopen',side_effect=AssertionError('Network forbidden')):
                 self.event(); send=Mock()
