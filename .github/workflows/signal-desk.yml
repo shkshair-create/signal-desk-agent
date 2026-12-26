@@ -42,6 +42,8 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
           COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+          COHERE_TRIAL_ONLY: ${{ vars.COHERE_TRIAL_ONLY }}
+          OPENROUTER_FREE_ONLY: ${{ vars.OPENROUTER_FREE_ONLY }}
           NVIDIA_TRIAL_ONLY: ${{ vars.NVIDIA_TRIAL_ONLY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -53,9 +55,26 @@ jobs:
           D=pathlib.Path('diary.jsonl')
           def req(url,data=None,key=None,limit=1500000):
            h={'User-Agent':'SignalDesk/1.0','Content-Type':'application/json'}
-           if key: h['Authorization']='Bearer '+key
+           if key:
+            if url.startswith('https://generativelanguage.googleapis.com/v1beta/models'):h['x-goog-api-key']=key
+            else:h['Authorization']='Bearer '+key
            with urllib.request.urlopen(urllib.request.Request(url,json.dumps(data).encode() if data is not None else None,h),timeout=12) as f: return f.read(limit)
-          def api(url,data=None,key=None): return json.loads(req(url,data,key))
+          def raw_api(url,data=None,key=None): return json.loads(req(url,data,key))
+          from free_only import Watchdog, SkipRoute
+          def watchdog_notice(text):
+           token=E.get('TELEGRAM_BOT_TOKEN',''); owner=E.get('TELEGRAM_CHAT_ID','')
+           if re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) and owner.isdecimal():
+            raw_api('https://api.telegram.org/bot'+token+'/sendMessage',{'chat_id':int(owner),'text':text[:500]})
+          watchdog=Watchdog(E,raw_api,lambda u:req(u).decode(errors='replace'),notice=watchdog_notice)
+          def api(url,data=None,key=None):
+           if isinstance(data,dict) and 'model' in data:
+            name=next((n for n in ('OpenRouter','Cloudflare','Groq','Gemini','NVIDIA','Cohere') if url==watchdog.endpoint(n)),None)
+            if name is None:
+             if E.get('MODE')=='router-test' and url.startswith('http://127.0.0.1:'):return raw_api(url,data,key)
+             raise SkipRoute()
+            route=(name,url,key,data['model'])
+            return watchdog.infer(route,data)
+           return raw_api(url,data,key)
           def headlines():
            out=[]; now=datetime.datetime.now(datetime.timezone.utc)
            for feed in ['https://feeds.bbci.co.uk/news/science_and_environment/rss.xml','https://feeds.bbci.co.uk/news/technology/rss.xml','https://www.thehindu.com/sci-tech/science/feeder/default.rss']:
@@ -94,7 +113,9 @@ jobs:
             p.append(('Cloudflare',f'https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions',key,m))
            key=E.get('COHERE_API_KEY')
            cohere=[('Cohere','https://api.cohere.ai/compatibility/v1/chat/completions',key,'command-a-03-2025')] if key and include_cohere else []
-           return p + extra[:6] + cohere
+           pool=p + extra[:6] + cohere
+           pool=watchdog.discover(pool) if E.get('MODE') in ('scan','telegram') else watchdog.extend(pool)
+           return [r for r in pool if watchdog.allowed(r)]
           class Router:
            def __init__(self): self.key=None; self.models={}; self.base='http://127.0.0.1:20128'
            def stop(self):
@@ -127,6 +148,8 @@ jobs:
             chosen=next(((self.models[name,m],m) for name,_,_,m in pool if m!=exclude and (name,m) not in blocked and (name,m) in self.models),None)
             if not chosen:return None,None
             alias,model=chosen
+            selected_route=next(r for r in pool if r[3]==model and self.models.get((r[0],r[3]))==alias)
+            if not watchdog.allowed(selected_route):return None,None
             try:
              data={'model':alias,'max_tokens':1050,'messages':[{'role':'system','content':prompt},{'role':'user','content':json.dumps(payload,ensure_ascii=False)}],'stream':False}
              if alias.startswith('sdnvidia/'):data['chat_template_kwargs']={'enable_thinking':False}
@@ -134,18 +157,20 @@ jobs:
              with urllib.request.urlopen(rq,timeout=25 if E.get('MODE')=='router-test' else 7) as resp:text=json.load(resp)['choices'][0]['message']['content']
              if isinstance(text,str) and text.strip():return text,model
             except urllib.error.HTTPError as e:
+             message=e.read(4096).decode(errors='replace').lower()
+             watchdog.error(selected_route,e.code,message)
              if E.get('MODE')=='router-test':
-              message=e.read(2048).decode(errors='replace').lower()
               flags=[x for x in ('invalid api key','unauthorized','no credentials','model not found','connection refused','fetch failed','invalid model','no available') if x in message]
               print('Mock router HTTP',e.code,flags)
             except Exception as e:
              if E.get('MODE')=='router-test':print('Mock router exception:',type(e).__name__)
             return None,None
           router=Router()
-          blocked=set()
+          blocked=watchdog.blocked
           router_attempted=False
           def brain(pool,prompt,payload,exclude=None):
            global router_attempted
+           pool=[r for r in pool if watchdog.allowed(r)]
            if not router_attempted and E.get('MODE') in ('scan','telegram') and pool:
             router_attempted=True
             try:router.start(pool)
@@ -247,11 +272,11 @@ jobs:
            lines.append(json.dumps({'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'outcome':status}));D.write_text('\n'.join(lines)+'\n')
           PY
       - name: Save operational diary
-        if: ${{ inputs.mode != 'glm-test' && inputs.mode != 'nvidia-test' && inputs.mode != 'cohere-test' }}
+        if: ${{ always() && inputs.mode != 'glm-test' && inputs.mode != 'nvidia-test' && inputs.mode != 'cohere-test' }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          for f in diary.jsonl telegram-offset.txt; do [ ! -f "$f" ] || git add -- "$f"; done
+          for f in diary.jsonl telegram-offset.txt free-only-state.json free-only-events.jsonl; do [ ! -f "$f" ] || git add -- "$f"; done
           if ! git diff --cached --quiet; then
             git commit -m 'Record Signal Desk operational status'
             git push
