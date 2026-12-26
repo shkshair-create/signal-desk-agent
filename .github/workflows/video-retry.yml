@@ -1,0 +1,44 @@
+name: Signal Desk Video retry and alert
+on:
+  workflow_run:
+    workflows: ['Signal Desk Video']
+    types: [completed]
+    branches: [main]
+permissions: {}
+jobs:
+  recover:
+    if: github.repository == 'shkshair-create/signal-desk-agent' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.path == '.github/workflows/video.yml' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Retry once
+        id: retry
+        if: github.event.workflow_run.run_attempt == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs" >/dev/null
+      - name: Alert owner on unresolved failure
+        if: always() && (github.event.workflow_run.run_attempt == 2 || steps.retry.outcome == 'failure')
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          token, owner = os.environ['BOT_TOKEN'], os.environ['CHAT_ID']
+          if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+', token) or not owner.isdecimal():
+              raise SystemExit('Video alert destination unavailable')
+          run_id = int(os.environ['RUN_ID'])
+          message = f'Bhai, video render failed; automatic recovery did not succeed. GitHub Actions run {run_id}.'
+          req = urllib.request.Request('https://api.telegram.org/bot'+token+'/sendMessage', json.dumps({'chat_id':int(owner),'text':message}).encode(), {'Content-Type':'application/json'})
+          try:
+              with urllib.request.urlopen(req,timeout=10) as response:
+                  if json.load(response).get('ok') is not True:
+                      raise ValueError()
+          except Exception:
+              raise SystemExit('Video alert delivery unconfirmed') from None
+          PY
