@@ -246,10 +246,13 @@ jobs:
             receipt=api(url+'sendMessage',{'chat_id':int(owner),'text':answer[:3900],'link_preview_options':{'is_disabled':True}})
             if receipt.get('ok') is not True: raise RuntimeError('Telegram reply unconfirmed')
             return status,None
+           from time import monotonic
+           deadline=monotonic()+240
            status='idle'
            try:
             updates=api(url+'getUpdates',{'offset':off,'limit':50,'timeout':0,'allowed_updates':['message']})['result']
             for u in sorted(updates,key=lambda item:item['update_id']):
+             if monotonic()>=deadline:break
              update_id=u['update_id']
              if update_id<off:continue
              msg=u.get('message',{}); chat=msg.get('chat',{}); incoming=msg.get('text','')
