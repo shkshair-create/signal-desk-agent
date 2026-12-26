@@ -1,12 +1,47 @@
 name: Telegram queue isolated mocks
 on:
   push:
-    branches: [telegram-queue-mock]
+    branches: [telegram-queue-mock, main]
+    paths: ['.github/workflows/telegram-queue-mock.yml', '.github/workflows/signal-desk.yml']
 permissions:
   contents: read
 jobs:
   mocks:
     if: github.repository == 'shkshair-create/signal-desk-agent'
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
-      - run: echo 'Queue implementation pending'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock Telegram batch delivery
+        run: |
+          python3 - <<'PY'
+          import ast, pathlib, re, tempfile
+          from unittest.mock import Mock
+          y=pathlib.Path('.github/workflows/signal-desk.yml').read_text()
+          code=y.split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          tree=ast.parse('\n'.join(line[10:] for line in code.splitlines()))
+          keep=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('telegram','telegram_command')]
+          def u(i,text,owner=42):
+              return dict(update_id=i,message=dict(chat=dict(id=owner,type='private'),text=text))
+          with tempfile.TemporaryDirectory() as folder:
+              path=pathlib.Path(folder)/'offset'
+              replies=[]
+              failed={14}
+              batch=[u(15,'last'),u(12,'outsider',43),u(13,'first'),u(14,'middle'),u(13,'duplicate')]
+              def api(url,data):
+                  if url.endswith('/getUpdates'):
+                      return {'result':[x for x in batch if x['update_id']>=data['offset']]}
+                  if data['text']=='middle' and failed:
+                      failed.clear()
+                      return {'ok':False}
+                  replies.append((data['chat_id'],data['text']))
+                  return {'ok':True}
+              ns=dict(E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'},pathlib=Mock(Path=lambda name:path),re=re,image_prompt=lambda x:None,wikipedia_topic=lambda x:None,casual_reply=lambda x:('chat_reply',x),api=api)
+              exec(compile(ast.Module(body=keep,type_ignores=[]),'<isolated>','exec'),ns)
+              assert ns['telegram']()==('telegram_error',None)
+              assert path.read_text()=='14' and replies==[(42,'first')]
+              assert ns['telegram']()==('chat_reply',None)
+              assert path.read_text()=='16' and replies==[(42,'first'),(42,'middle'),(42,'last')]
+              assert ns['telegram']()==('idle',None)
+          print('PASS: isolated ordered queue, ignored outsiders, and failed reply retry; no network calls')
+          PY
