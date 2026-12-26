@@ -1,0 +1,40 @@
+name: Idea bank isolated mocks
+on:
+  push:
+    branches: [idea-bank-mock, main]
+    paths: ['idea_bank.py', '.github/workflows/idea-bank-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock idea storage and owner routing
+        run: |
+          python3 - <<'PY'
+          import ast,pathlib,re,tempfile
+          from unittest.mock import Mock
+          from idea_bank import Ideas
+          s=pathlib.Path('.github/workflows/signal-desk.yml').read_text()
+          assert 'git add -- owner-ideas.enc' in s
+          s=s.split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          tree=ast.parse('\n'.join(l[10:] for l in s.splitlines()))
+          keep=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('telegram','telegram_command')]
+          with tempfile.TemporaryDirectory() as d:
+              root=pathlib.Path(d)
+              def update(i,owner,text):return {'update_id':i,'message':{'chat':{'id':owner,'type':'private'},'text':text}}
+              api=Mock(side_effect=[{'result':[update(1,43,'idea: outsider'),update(2,42,'idea: owner mock idea'),update(3,42,'ideas')]},{'ok':True},{'ok':True}])
+              ns=dict(pathlib=Mock(Path=lambda name:root/name),re=re,api=api,Ideas=Ideas,E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'})
+              exec(compile(ast.Module(body=keep,type_ignores=[]),'<isolated>','exec'),ns)
+              assert ns['telegram']()==('idea_bank',None)
+              assert api.call_count==3 and 'owner mock idea' in api.call_args.args[1]['text'] and 'outsider' not in api.call_args.args[1]['text']
+              path=root/'owner-ideas.enc'; assert b'owner mock idea' not in path.read_bytes()
+              b=Ideas(path,'1:mock');b.add(2,'different note');assert len(b.read())==1
+              try:b.add(4,'x'*161)
+              except ValueError:pass
+              else:raise AssertionError('length limit missing')
+          print('PASS: isolated encrypted idea storage, duplicate protection and owner routing; no network calls')
+          PY

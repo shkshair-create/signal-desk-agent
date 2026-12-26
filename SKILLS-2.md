@@ -59,3 +59,6 @@ Send `hafte ka hisaab`, `weekly` or `weekly counts`. Reports seven UTC calendar 
 
 ## Dummy data (upstream adaptation)
 Try `dummydata: csv 5` or `dummydata: json 5` (1–20 rows). Generates deterministic, synthetic item fixtures for testing, with no personal data, file writes, executable output, external calls or keys. Inspired by [Pawel Huryn’s MIT-licensed Dummy Dataset skill](https://github.com/phuryn/pm-skills/tree/main/pm-execution/skills/dummy-dataset).
+
+## Idea bank
+Send `idea: <note>` to save and `ideas` to list in the configured private owner chat. Up to 20 ideas, 160 characters each. Only authenticated ciphertext is kept in Git. The Telegram token protects persisted ideas via a separate derived key; rotating it makes existing ideas unreadable.
