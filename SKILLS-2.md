@@ -28,3 +28,7 @@ Run python3 daily_health.py --test (13 cases), then python3 -m unittest -v test_
 - In the configured private owner chat, send `image: blue cup on a wooden table` or `image banao blue cup`. Prompts are limited to simple family-friendly scenery and objects; unsupported prompts are declined.
 - Images use the keyless Pollinations endpoint and go to Telegram as a photo; bytes are held in memory and never committed. Do not include private information in prompts.
 - `Image skill isolated mocks` covers owner routing, URL generation, response checks and mocked multipart upload without contacting Telegram or Pollinations.
+
+## Wikipedia skill
+- Send `wikipedia: Lahore` or `Lahore ke baare mein batao` for a keyless summary. Urdu is the default; use `wikipedia: en:Lahore` or `wikipedia: hi:लाहौर` to choose a language.
+- Explicit commands preserve the existing scan/help aliases. The offline Actions checks mock the Wikipedia adapter and the Telegram routing.
