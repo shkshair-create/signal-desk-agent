@@ -210,7 +210,10 @@ class Watchdog:
     try:
      result=self.infer(route,{'model':model,'max_tokens':16,'messages':[{'role':'user','content':'Reply OK only.'}],'stream':False})
      text=result['choices'][0]['message']['content']
-     if not isinstance(text,str) or not text.strip():continue
+     if not isinstance(text,str):continue
+     if billing_failure(0,text):
+      self.error(route,0,text);continue
+     if text.strip().upper() not in ('OK','OK.','OK!'):continue
      self.state['discovered'].append({'provider':name,'model':model,'tested':today})
      known.add((name,model))
     except Exception:continue
