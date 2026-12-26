@@ -1,0 +1,38 @@
+name: 3P status isolated mocks
+on:
+  push:
+    branches: [status-3p-mock, main]
+    paths: ['status_3p.py', '.github/workflows/status-3p-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock owner status formatting
+        run: |
+          python3 - <<'PY'
+          import ast,pathlib,re,tempfile
+          from unittest.mock import Mock
+          from status_3p import status_3p
+          text='status3p:\nprogress: shipped mock\nplans: test next'
+          out=status_3p(text)
+          assert 'Not provided' in out and 'shipped mock' in out and 'test next' in out
+          assert status_3p('/scan') is None
+          assert '2,000' in status_3p('status3p: '+'x'*2001)
+          s=pathlib.Path('.github/workflows/signal-desk.yml').read_text().split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          t=ast.parse('\n'.join(l[10:] for l in s.splitlines()))
+          keep=[n for n in t.body if isinstance(n,ast.FunctionDef) and n.name in ('telegram','telegram_command')]
+          with tempfile.TemporaryDirectory() as d:
+              root=pathlib.Path(d)
+              u=lambda i,owner:{'update_id':i,'message':{'chat':{'id':owner,'type':'private'},'text':text}}
+              api=Mock(side_effect=[{'result':[u(1,43),u(2,42)]},{'ok':True}])
+              ns=dict(pathlib=Mock(Path=lambda name:root/name),re=re,api=api,status_3p=status_3p,E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'})
+              exec(compile(ast.Module(body=keep,type_ignores=[]),'<isolated>','exec'),ns)
+              assert ns['telegram']()==('status_3p',None)
+              assert api.call_count==2 and api.call_args.args[1]['text']==out
+          print('PASS: isolated owner-only 3P draft; no network calls')
+          PY
