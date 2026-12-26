@@ -1,8 +1,5 @@
 name: Signal Desk
 on:
-  push:
-    branches: [omniroute-live]
-    paths: ['.github/workflows/signal-desk.yml']
   workflow_dispatch:
     inputs:
       mode:
@@ -13,14 +10,14 @@ on:
     - cron: '17 2 * * *'
     - cron: '7,22,37,52 * * * *'
 concurrency:
-  group: ${{ github.event_name == 'push' && 'signal-desk-router-test' || 'signal-desk' }}
+  group: signal-desk
   cancel-in-progress: false
 permissions:
   contents: read
   models: read
 jobs:
   signal-desk:
-    if: github.repository == 'shkshair-create/signal-desk-agent' && (github.ref == 'refs/heads/main' || github.event_name == 'push')
+    if: github.repository == 'shkshair-create/signal-desk-agent' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
       models: read
@@ -28,28 +25,26 @@ jobs:
     timeout-minutes: 9
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: ${{ github.event_name != 'push' }}
       - name: Run Signal Desk
         env:
-          MODE: ${{ github.event_name == 'push' && 'router-test' || inputs.mode || (github.event.schedule == '17 2 * * *' && 'scan' || 'telegram') }}
-          OPENROUTER_API_KEY: ${{ github.event_name != 'push' && secrets.OPENROUTER_API_KEY || '' }}
-          GEMINI_API_KEY: ${{ github.event_name != 'push' && secrets.GEMINI_API_KEY || '' }}
+          MODE: ${{ inputs.mode || (github.event.schedule == '17 2 * * *' && 'scan' || 'telegram') }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           GEMINI_FREE_ONLY: ${{ vars.GEMINI_FREE_ONLY }}
-          GROQ_API_KEY: ${{ github.event_name != 'push' && secrets.GROQ_API_KEY || '' }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_MODEL: ${{ vars.GROQ_MODEL }}
           GROQ_FREE_ONLY: ${{ vars.GROQ_FREE_ONLY }}
-          CLOUDFLARE_API_TOKEN: ${{ github.event_name != 'push' && secrets.CLOUDFLARE_API_TOKEN || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ vars.CLOUDFLARE_MODEL }}
           CLOUDFLARE_FREE_ONLY: ${{ vars.CLOUDFLARE_FREE_ONLY }}
-          NVIDIA_API_KEY: ${{ github.event_name != 'push' && secrets.NVIDIA_API_KEY || '' }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL }}
-          COHERE_API_KEY: ${{ github.event_name != 'push' && secrets.COHERE_API_KEY || '' }}
+          COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
           NVIDIA_TRIAL_ONLY: ${{ vars.NVIDIA_TRIAL_ONLY }}
-          TELEGRAM_BOT_TOKEN: ${{ github.event_name != 'push' && secrets.TELEGRAM_BOT_TOKEN || '' }}
-          TELEGRAM_CHAT_ID: ${{ github.event_name != 'push' && secrets.TELEGRAM_CHAT_ID || '' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python3 - <<'PY'
           import atexit,http.cookiejar,secrets,subprocess,time
@@ -252,7 +247,7 @@ jobs:
            lines.append(json.dumps({'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'outcome':status}));D.write_text('\n'.join(lines)+'\n')
           PY
       - name: Save operational diary
-        if: ${{ github.event_name != 'push' && inputs.mode != 'glm-test' && inputs.mode != 'nvidia-test' && inputs.mode != 'cohere-test' }}
+        if: ${{ inputs.mode != 'glm-test' && inputs.mode != 'nvidia-test' && inputs.mode != 'cohere-test' }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
