@@ -1,0 +1,29 @@
+name: OmniRoute isolated smoke test
+on:
+  push:
+    branches: [omniroute-smoke-only]
+permissions: {}
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Start OmniRoute and check its local models endpoint
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f omniroute-test >/dev/null 2>&1 || true' EXIT
+          docker run -d --name omniroute-test -p 127.0.0.1:20128:20128 cheaperinference/omniroute:latest
+          for i in $(seq 1 30); do
+            code=$(curl -s --max-time 3 -o /tmp/omniroute-models.json -w '%{http_code}' http://127.0.0.1:20128/v1/models || true)
+            if [ "$code" = 200 ] && jq -e '.data | type == "array"' /tmp/omniroute-models.json >/dev/null; then
+              echo 'PASS: OmniRoute /v1/models returned a model list; no inference requested.'
+              exit 0
+            fi
+            if [ "$code" = 401 ]; then
+              echo 'Router responded, but /v1/models requires authentication.'
+              exit 1
+            fi
+            sleep 3
+          done
+          echo "Router did not return a model list (last status: $code)"
+          exit 1
