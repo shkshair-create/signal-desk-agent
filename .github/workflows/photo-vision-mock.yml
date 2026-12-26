@@ -1,0 +1,52 @@
+name: Photo vision isolated mocks
+on:
+  push:
+    branches: [photo-vision-mock, main]
+    paths: ['photo_vision.py', '.github/workflows/photo-vision-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock photo download, free checks and mixed queue
+        run: |
+          python3 - <<'PY'
+          import ast,pathlib,re,tempfile
+          from unittest.mock import Mock
+          from photo_vision import describe_photo
+          entry=dict(id='x/vision:free',pricing={'prompt':'0','completion':'0','image':'0'},architecture={'input_modalities':['text','image'],'output_modalities':['text']})
+          photos=[dict(file_id='small',file_size=6)]
+          tg=Mock(return_value={'ok':True,'result':{'file_path':'photos/file_1.jpg'}})
+          d=Mock(return_value=bytes.fromhex('ffd8ff000102'))
+          guard=Mock()
+          guard.route.return_value=('OpenRouter','mock','mock','x/vision:free')
+          guard.infer.return_value={'choices':[{'message':{'content':'A mock scene'}}]}
+          for e in [dict(entry,pricing={'prompt':'0','completion':'0','image':'1'}),dict(entry,pricing={}),dict(entry,architecture={'input_modalities':['text'],'output_modalities':['text']}),dict(entry,id='x/vision')]:
+              assert describe_photo(photos,'1:mock',tg,Mock(return_value={'data':[e]}),guard,download=d) is None
+          assert not tg.called and not d.called and not guard.infer.called
+          assert describe_photo(photos,'1:mock',tg,Mock(return_value={'data':[entry]}),guard,download=d)=='A mock scene'
+          assert guard.infer.call_args.args[1]['messages'][0]['content'][1]['image_url']['url'].startswith('data:image/jpeg;base64,')
+          y=pathlib.Path('.github/workflows/signal-desk.yml').read_text()
+          code=y.split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          tree=ast.parse('\n'.join(line[10:] for line in code.splitlines()))
+          keep=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('telegram','telegram_command')]
+          with tempfile.TemporaryDirectory() as folder:
+              offset=pathlib.Path(folder)/'offset'
+              def update(i,owner,**kw):return {'update_id':i,'message':dict(chat=dict(id=owner,type='private'),**kw)}
+              updates=[update(1,42,text='first'),update(2,43,photo=photos),update(3,42,photo=photos),update(4,42,text='last')]
+              api=Mock(side_effect=[{'result':updates},{'ok':True},{'ok':True},{'ok':True}])
+              vision=Mock(return_value='A mock scene')
+              ns=dict(E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'},pathlib=Mock(Path=lambda name:offset),re=re,image_prompt=lambda x:None,wikipedia_topic=lambda x:None,casual_reply=lambda x:('chat_reply',x),api=api,describe_photo=vision,raw_api=Mock(),watchdog=guard)
+              exec(compile(ast.Module(body=keep,type_ignores=[]),'<isolated>','exec'),ns)
+              assert ns['telegram']()==('chat_reply',None) and offset.read_text()=='5'
+              assert [c.args[1]['text'] for c in api.call_args_list[1:]]==['first','A mock scene','last']
+              vision.assert_called_once()
+              offset.write_text('3')
+              api.side_effect=[{'result':updates},{'ok':False}]
+              assert ns['telegram']()==('telegram_error',None) and offset.read_text()=='3'
+          print('PASS: isolated free vision checks, mixed queue and unconfirmed photo reply; no network calls')
+          PY
