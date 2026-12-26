@@ -1,8 +1,7 @@
 """Add-on skills for Signal Desk; standard library, no API keys.
 
 Run: python signal_combo_skills.py study "Jane Austen"
-     python signal_combo_skills.py money USD INR EUR 100
-Import study_pack(query) or money_card(base, first, second, amount).
+Import study_pack(query).
 This module does not register Telegram commands or change existing jobs.
 """
 import argparse
@@ -10,7 +9,6 @@ import html
 import json
 import random
 import re
-from decimal import Decimal
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -59,42 +57,14 @@ def study_pack(query):
     return out
 
 
-def money_card(base, first, second, amount='1'):
-    """Compare two conversions using the same dated rate snapshot."""
-    base, first, second = [s.lower() for s in (base, first, second)]
-    if any(not re.fullmatch(r'[a-z0-9]{2,12}', s) for s in (base, first, second)):
-        raise ValueError('Use currency codes like USD, INR or EUR.')
-    if not re.fullmatch(r'[0-9]{1,12}(?:[.][0-9]{1,8})?', str(amount)):
-        raise ValueError('Enter a nonnegative decimal amount.')
-    path = '/v1/currencies/' + base + '.min.json'
-    for host in ('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest',
-                 'https://latest.currency-api.pages.dev'):
-        try:
-            url = host + path
-            doc = fetch(url)
-            rates = doc[base]
-            return {'date': doc['date'], 'base': base.upper(), 'amount': str(amount),
-                    'conversions': {x.upper(): str(Decimal(str(amount)) * Decimal(str(rates[x])))
-                                    for x in (first, second)},
-                    'source': url, 'note': 'Indicative snapshot; no bank fees or live quotes.'}
-        except (URLError, TimeoutError, ValueError, KeyError, TypeError, ArithmeticError):
-            continue
-    raise ValueError('No snapshot available for those currency codes.')
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='skill', required=True)
     study = sub.add_parser('study')
     study.add_argument('query')
-    money = sub.add_parser('money')
-    for key in ('base', 'first', 'second'):
-        money.add_argument(key)
-    money.add_argument('amount', nargs='?', default='1')
     args = parser.parse_args()
     try:
-        result = (study_pack(args.query) if args.skill == 'study' else
-                  money_card(args.base, args.first, args.second, args.amount))
+        result = study_pack(args.query)
     except ValueError as exc:
         parser.error(str(exc))
     if args.skill == 'study' and result['quiz']:
