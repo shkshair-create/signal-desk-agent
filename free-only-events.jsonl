@@ -1,0 +1,3 @@
+{"utc": "2026-12-26T07:30:22.548552+00:00", "provider": "Groq", "model": "openai/gpt-oss-20b", "reason": "catalog-not-free"}
+{"utc": "2026-12-26T07:30:23.246814+00:00", "provider": "Groq", "model": "openai/gpt-oss-120b", "reason": "catalog-not-free"}
+{"utc": "2026-12-26T07:30:23.767809+00:00", "provider": "NVIDIA", "model": "nvidia/nemotron-3.5-lightning-30b-a3b", "reason": "no-current-free-proof"}

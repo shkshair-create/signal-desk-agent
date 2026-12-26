@@ -1,0 +1,15 @@
+{
+  "catalog_counts": {
+    "Cloudflare": 20,
+    "Gemini": 14,
+    "Groq": 0,
+    "OpenRouter": 14
+  },
+  "checked": "2026-12-26",
+  "disabled": {
+    "Groq/openai/gpt-oss-120b": "catalog-not-free",
+    "Groq/openai/gpt-oss-20b": "catalog-not-free",
+    "NVIDIA/nvidia/nemotron-3.5-lightning-30b-a3b": "no-current-free-proof"
+  },
+  "discovered": []
+}
