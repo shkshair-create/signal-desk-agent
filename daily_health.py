@@ -153,7 +153,7 @@ if __name__ == '__main__':
             import urllib.error
             ns={'router_attempted':True,'watchdog':Mock(allowed=Mock(return_value=True)),
                 'router':Mock(ask=Mock(return_value=(None,None))), 'blocked':set(),
-                'api':Mock(side_effect=responses), 'E':{'MODE':'telegram'}, 'urllib':urllib,
+                'api':Mock(side_effect=responses), 'E':{'MODE':'telegram'}, 'urllib':urllib, 'json':json,
                 'health_event':lambda p,m,ok:record(p,m,ok,mode='telegram',root=self.root,now=self.now)}
             exec(compile(ast.Module(body=[node],type_ignores=[]),'isolated-brain','exec'),ns)
             return ns
