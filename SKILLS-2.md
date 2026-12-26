@@ -23,3 +23,8 @@ Run python3 daily_health.py --test (13 cases), then python3 -m unittest -v test_
 4. Keep skill implementations and instructions lightweight TEXT in separate files. Skill details belong in SKILLS.md / SKILLS-2.md / SKILLS-3.md as each grows (target <=12 KiB each); README is an index, not a full skill manual.
 5. Never commit new video/audio/binary outputs or big files. Put such deliverables in GitHub Releases, strictly LESS THAN 100 MB per file. Do not delete/migrate existing assets without a private backup and an explicit owner command.
 6. Priority after (a): (b) failed scan/video retry + alert, (c) weekly counts, then (d) ideas, (e) topic research, (f) Shorts metadata, (g) reminders, (h) video status, (i) analytics, (j) Sunday Top 5, (k) free/safe skill install, (l) prompt-to-skill isolated creation, (m) owner-command repo control with backup-before-delete. These are NOT implemented by this health skill. After all approved skills, research one useful open-source skill per run.
+
+## Image skill
+- In the configured private owner chat, send `image: blue cup on a wooden table` or `image banao blue cup`. Prompts are limited to simple family-friendly scenery and objects; unsupported prompts are declined.
+- Images use the keyless Pollinations endpoint and go to Telegram as a photo; bytes are held in memory and never committed. Do not include private information in prompts.
+- `Image skill isolated mocks` covers owner routing, URL generation, response checks and mocked multipart upload without contacting Telegram or Pollinations.

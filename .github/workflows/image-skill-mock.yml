@@ -1,0 +1,65 @@
+name: Image skill isolated mocks
+on:
+  push:
+    branches: [image-skill-mock, main]
+    paths: ['image_skill.py', '.github/workflows/image-skill-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock image download, Telegram upload and owner routing
+        run: |
+          python3 - <<'PY'
+          import ast, email.message, io, pathlib, re, tempfile
+          from unittest.mock import Mock
+          import image_skill as m
+          assert m.image_bana('blue cup') == 'https://image.pollinations.ai/prompt/blue%20cup'
+          assert m.image_prompt('image banao Blue cup') == 'Blue cup'
+          assert m.image_prompt('IMAGE: blue cup') == 'blue cup'
+          assert m.image_prompt('image:') == ''
+          assert m.image_prompt('image: a person') == ''
+          assert m.image_prompt('image: https://example.com') == ''
+          assert m.image_prompt('/scan') is None
+          class Response(io.BytesIO):
+              def __init__(self, body, kind, url):
+                  super().__init__(body)
+                  self.headers = email.message.Message()
+                  self.headers['Content-Type'] = kind
+                  self.url = url
+              def geturl(self):
+                  return self.url
+          photo = bytes.fromhex('ffd8ff') + b'mock'
+          opener = Mock(side_effect=[Response(photo, 'image/jpeg', 'https://image.pollinations.ai/prompt/cup'), Response(b'{"ok":true}', 'application/json', '')])
+          m.send_image('blue cup', '1:mock', '42', opener=opener)
+          get, post = [c.args[0] for c in opener.call_args_list]
+          assert get.full_url.startswith('https://image.pollinations.ai/prompt/')
+          assert post.full_url == 'https://api.telegram.org/bot1:mock/sendPhoto'
+          assert b'name="chat_id"' in post.data and b'42' in post.data and photo in post.data
+          bad = Mock(return_value=Response(b'error', 'text/plain', 'https://image.pollinations.ai/prompt/cup'))
+          try:
+              m.send_image('blue cup', '1:mock', '42', opener=bad)
+          except ValueError:
+              assert bad.call_count == 1
+          else:
+              raise AssertionError('accepted invalid response')
+          yaml = pathlib.Path('.github/workflows/signal-desk.yml').read_text()
+          code = yaml.split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          tree = ast.parse('\n'.join(line[10:] for line in code.splitlines()))
+          funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('telegram', 'telegram_command')]
+          send = Mock()
+          def update(chat_id, text):
+              return {'result':[{'update_id':1,'message':{'chat':{'id':chat_id,'type':'private'},'text':text}}]}
+          with tempfile.TemporaryDirectory() as d:
+              ns = dict(E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'}, pathlib=Mock(Path=lambda name:pathlib.Path(d)/name), re=re, image_prompt=m.image_prompt, send_image=send, api=Mock(return_value=update(43,'image: blue cup')))
+              exec(compile(ast.Module(body=funcs,type_ignores=[]), '<isolated>', 'exec'), ns)
+              assert ns['telegram']() == ('idle',None) and not send.called
+              ns['api'].return_value = update(42,'image banao blue cup')
+              assert ns['telegram']() == ('image_sent',None)
+              send.assert_called_once_with('blue cup','1:mock','42')
+              assert all(c.args[0].endswith('/getUpdates') for c in ns['api'].call_args_list)
+          print('PASS: isolated Image command, download, upload, and owner routing; no network calls')
+          PY
