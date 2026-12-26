@@ -2,7 +2,7 @@ name: Scan retry isolated mocks
 on:
   push:
     branches: [scan-retry-mock, main]
-    paths: ['scan_retry.py', '.github/workflows/scan-retry-mock.yml', '.github/workflows/signal-desk.yml']
+    paths: ['scan_retry.py', '.github/workflows/scan-retry-mock.yml', '.github/workflows/signal-desk.yml', '.github/workflows/video-retry.yml']
 permissions:
   contents: read
 jobs:
@@ -23,5 +23,19 @@ jobs:
           assert run_scan(f)==('not_approved',None) and f.call_count==1
           f=Mock(side_effect=TimeoutError)
           assert run_scan(f)==('scan_network_error',None) and f.call_count==2
-          print('PASS: isolated bounded scan retries; no network calls')
+          import ast, pathlib, sys, urllib.request
+          from unittest.mock import patch
+          from types import SimpleNamespace
+          yaml = pathlib.Path('.github/workflows/video-retry.yml').read_text()
+          assert "run_attempt == 1" in yaml and "run_attempt == 2" in yaml and 'rerun-failed-jobs' in yaml
+          assert "head_repository.full_name == github.repository" in yaml and "branches: [main]" in yaml
+          script = yaml.split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          script = '\n'.join(l[10:] for l in script.splitlines())
+          ast.parse(script)
+          from io import BytesIO
+          with patch.dict('os.environ', {'BOT_TOKEN':'1:mock','CHAT_ID':'42','RUN_ID':'99'}), patch.object(urllib.request,'urlopen',return_value=BytesIO(b'{"ok":true}')) as send:
+              exec(script,{})
+              req=send.call_args.args[0]
+              assert req.full_url.endswith('/sendMessage') and b'99' in req.data
+          print('PASS: isolated scan retries, video guard assertions and mocked video alert; no network calls')
           PY
