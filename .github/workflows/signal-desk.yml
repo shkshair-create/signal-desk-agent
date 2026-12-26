@@ -127,7 +127,7 @@ jobs:
             def admin(path,body):
              rq=urllib.request.Request(self.base+path,json.dumps(body).encode(),{'Content-Type':'application/json','Origin':self.base})
              with op.open(rq,timeout=4) as resp:return json.load(resp)
-            subprocess.run(['docker','run','-d','--name','signal-omniroute',*(['--network','host'] if E.get('MODE')=='router-test' else ['-p','127.0.0.1:20128:20128']),'-e','INITIAL_PASSWORD','-e','JWT_SECRET','-e','REQUIRE_API_KEY=true','cheaperinference/omniroute:latest'],env={**{k:E[k] for k in ('PATH','HOME') if k in E},'INITIAL_PASSWORD':password,'JWT_SECRET':secrets.token_urlsafe(48)},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=85,check=True)
+            subprocess.run(['docker','run','-d','--name','signal-omniroute',*(['--network','host'] if E.get('MODE')=='router-test' else ['-p','127.0.0.1:20128:20128']),'-e','INITIAL_PASSWORD','-e','JWT_SECRET','-e','REQUIRE_API_KEY=true','cheaperinference/omniroute:3.8.56@sha256:8ec985a2da33731839d8c19810cc19736aee9907ef3869800e167918c090aded'],env={**{k:E[k] for k in ('PATH','HOME') if k in E},'INITIAL_PASSWORD':password,'JWT_SECRET':secrets.token_urlsafe(48)},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=85,check=True)
             atexit.register(self.stop)
             for _ in range(25):
              try:admin('/api/auth/login',{'password':password});break
