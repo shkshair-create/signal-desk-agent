@@ -38,3 +38,6 @@ Transient scan failures retry once. Rejected drafts are never retried. A schedul
 
 ## Telegram queue handling
 Each poll handles up to 50 updates in order, not just the newest message. The offset advances after each handled or intentionally ignored update. An unconfirmed reply stops the poll; later updates remain queued. A crash or failed state push can still cause a retry, so this is not exactly-once delivery.
+
+## Photo understanding
+Send a Telegram photo in the configured private owner chat. The bot uses an image-input, text-output OpenRouter model only when its current catalog shows a zero-price :free route and the existing free-only guard permits it. It downloads a supported photo of at most 2 MB into memory and sends it to that model for a description; nothing from the photo is saved in Git. Do not send sensitive photos. If no eligible route or usable photo is available, the bot replies that the photo could not be described; there is no paid fallback.
