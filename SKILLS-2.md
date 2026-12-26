@@ -44,3 +44,6 @@ Send a Telegram photo in the configured private owner chat. The bot uses an imag
 
 ## Independent AI review
 Use `review: <draft>` or `important: <text>` in the private owner chat. The news/video-script scan also requires review before returning a draft. A separate enabled Gemini, Groq, OpenRouter, or Cloudflare provider reviews through the existing free-only watchdog. If it requests corrections, the drafting route gets one revision and the reviewer must approve it again. If no independent free route approves, the bot withholds the result. Do not include secrets or sensitive material: eligible providers receive review context. Future skill drafting, news rounds and important replies should call `review_work` before publishing; this helper does not install or execute code.
+
+## OmniRoute image pin
+Production uses the official OmniRoute 3.8.56 Docker image pinned to its manifest digest. Review the upstream release and registry digest together for future upgrades. Direct free-only fallback remains enabled.
