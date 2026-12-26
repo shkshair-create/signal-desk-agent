@@ -1,7 +1,7 @@
 name: Image skill isolated mocks
 on:
   push:
-    branches: [image-skill-mock, main]
+    branches: [image-skill-mock, telegram-queue-mock, main]
     paths: ['image_skill.py', '.github/workflows/image-skill-mock.yml', '.github/workflows/signal-desk.yml']
 permissions:
   contents: read
@@ -58,6 +58,7 @@ jobs:
               exec(compile(ast.Module(body=funcs,type_ignores=[]), '<isolated>', 'exec'), ns)
               assert ns['telegram']() == ('idle',None) and not send.called
               ns['api'].return_value = update(42,'image banao blue cup')
+              ns['api'].return_value['result'][0]['update_id'] = 2
               assert ns['telegram']() == ('image_sent',None)
               send.assert_called_once_with('blue cup','1:mock','42')
               assert all(c.args[0].endswith('/getUpdates') for c in ns['api'].call_args_list)
