@@ -1,0 +1,45 @@
+name: Wikipedia skill isolated mocks
+on:
+  push:
+    branches: [wikipedia-skill-mock, main]
+    paths: ['wikipedia_skill.py', '.github/workflows/wikipedia-skill-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock Wikipedia summary and owner routing
+        run: |
+          python3 - <<'PY'
+          import ast, pathlib, re, tempfile
+          from unittest.mock import Mock, patch
+          import wikipedia_skill as w
+          assert w.wikipedia_topic('wikipedia: Lahore') == ('ur','Lahore')
+          assert w.wikipedia_topic('wikipedia: EN:New York') == ('en','New York')
+          assert w.wikipedia_topic('Lahore ke baare mein batao') == ('ur','Lahore')
+          assert w.wikipedia_topic('/scan') is None
+          assert w.wikipedia_topic('wikipedia: ../foo') == ('ur','')
+          with patch.object(w.requests,'get') as lookup:
+              lookup.return_value.json.return_value = {'extract':'Mock summary'}
+              assert w.wikipedia_jaano('New York') == 'Mock summary'
+              lookup.assert_called_once_with('https://ur.wikipedia.org/api/rest_v1/page/summary/New%20York')
+              lookup.return_value.json.return_value = {}
+              assert w.wikipedia_jaano('missing') == 'Kuch nahi mila bhai'
+          yaml = pathlib.Path('.github/workflows/signal-desk.yml').read_text()
+          code = yaml.split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          tree = ast.parse('\n'.join(line[10:] for line in code.splitlines()))
+          funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('telegram', 'telegram_command')]
+          with tempfile.TemporaryDirectory() as folder:
+              api = Mock(return_value={'result':[{'update_id':1,'message':{'chat':{'id':42,'type':'private'},'text':'wikipedia: Lahore'}}]})
+              lookup = Mock(return_value='Mock summary')
+              ns = dict(E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'}, pathlib=Mock(Path=lambda name:pathlib.Path(folder)/name), re=re, image_prompt=lambda text:None, wikipedia_topic=w.wikipedia_topic, wikipedia_jaano=lookup, api=api)
+              exec(compile(ast.Module(body=funcs,type_ignores=[]), '<isolated>', 'exec'), ns)
+              assert ns['telegram']() == ('wikipedia',None)
+              lookup.assert_called_once_with('Lahore','ur')
+              assert api.call_args.args[1]['text']=='Mock summary'
+          print('PASS: isolated Wikipedia lookup and routing; no network calls')
+          PY
