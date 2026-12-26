@@ -13,11 +13,14 @@ concurrency:
   group: signal-desk
   cancel-in-progress: false
 permissions:
-  contents: write
+  contents: read
   models: read
 jobs:
   signal-desk:
-    if: github.repository == 'shkshair-create/signal-desk-agent'
+    if: github.repository == 'shkshair-create/signal-desk-agent' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      models: read
     runs-on: ubuntu-latest
     timeout-minutes: 9
     steps:
@@ -44,6 +47,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python3 - <<'PY'
+          import atexit,http.cookiejar,secrets,subprocess,time
           import os,json,urllib.request,urllib.error,xml.etree.ElementTree as ET,datetime,email.utils,pathlib,re,sys
           E=os.environ
           D=pathlib.Path('diary.jsonl')
@@ -63,7 +67,7 @@ jobs:
               except (TypeError,ValueError): pass
             except (OSError,ET.ParseError): pass
            uniq={x[2]:x for x in out}; return [{'id':i+1,'date':d.isoformat(),'headline':t,'source':u} for i,(d,t,u) in enumerate(sorted(uniq.values(),reverse=True)[:10])]
-          def routes(include_cohere=True):
+          def routes(include_cohere=False):
            p=[]; extra=[]; key=E.get('OPENROUTER_API_KEY')
            if key:
             try:
@@ -82,7 +86,7 @@ jobs:
             m='openai/gpt-oss-120b'
             if not any(n=='Groq' and model==m for n,_,_,model in p):p.append(('Groq','https://api.groq.com/openai/v1/chat/completions',key,m))
            key=E.get('NVIDIA_API_KEY'); m=E.get('NVIDIA_MODEL')
-           if key and m and E.get('NVIDIA_TRIAL_ONLY')=='true':
+           if key and m=='nvidia/nemotron-3.5-lightning-30b-a3b' and E.get('NVIDIA_TRIAL_ONLY')=='true':
             p.append(('NVIDIA','https://integrate.api.nvidia.com/v1/chat/completions',key,m))
            account=E.get('CLOUDFLARE_ACCOUNT_ID',''); key=E.get('CLOUDFLARE_API_TOKEN'); m=E.get('CLOUDFLARE_MODEL')
            # Enable only for a Workers Free account; Workers Paid can bill overages.
@@ -91,8 +95,63 @@ jobs:
            key=E.get('COHERE_API_KEY')
            cohere=[('Cohere','https://api.cohere.ai/compatibility/v1/chat/completions',key,'command-a-03-2025')] if key and include_cohere else []
            return p + extra[:6] + cohere
+          class Router:
+           def __init__(self): self.key=None; self.models={}; self.base='http://127.0.0.1:20128'
+           def stop(self):
+            subprocess.run(['docker','rm','-f','signal-omniroute'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=8)
+           def start(self,pool):
+            if not pool:return
+            password=secrets.token_urlsafe(40); jar=http.cookiejar.CookieJar()
+            op=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+            def admin(path,body):
+             rq=urllib.request.Request(self.base+path,json.dumps(body).encode(),{'Content-Type':'application/json','Origin':self.base})
+             with op.open(rq,timeout=4) as resp:return json.load(resp)
+            subprocess.run(['docker','run','-d','--name','signal-omniroute',*(['--network','host'] if E.get('MODE')=='router-test' else ['-p','127.0.0.1:20128:20128']),'-e','INITIAL_PASSWORD','-e','JWT_SECRET','-e','REQUIRE_API_KEY=true','cheaperinference/omniroute:latest'],env={**{k:E[k] for k in ('PATH','HOME') if k in E},'INITIAL_PASSWORD':password,'JWT_SECRET':secrets.token_urlsafe(48)},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=85,check=True)
+            atexit.register(self.stop)
+            for _ in range(25):
+             try:admin('/api/auth/login',{'password':password});break
+             except OSError:time.sleep(1)
+            else:raise RuntimeError('router login unavailable')
+            conn={}
+            for name,url,key,model in pool:
+             if name not in conn:
+              prefix='ollama' if name=='Mock' else 'sd'+name.lower()
+              try:
+               node=admin('/api/provider-nodes',{'type':'openai-compatible','apiType':'chat','name':name,'prefix':prefix,'baseUrl':url.removesuffix('/chat/completions')})['node']['id']
+               conn[name]=admin('/api/providers',{'provider':node,'name':name,'apiKey':key})['connection']['id']
+              except Exception:continue
+             self.models[name,model]=('ollama' if name=='Mock' else 'sd'+name.lower())+'/'+model
+            if conn:self.key=admin('/api/keys',{'name':'signal-desk-run','allowedConnections':list(conn.values())})['key']
+           def ask(self,pool,prompt,payload,exclude):
+            if not self.key:return None,None
+            chosen=next(((self.models[name,m],m) for name,_,_,m in pool if m!=exclude and (name,m) not in blocked and (name,m) in self.models),None)
+            if not chosen:return None,None
+            alias,model=chosen
+            try:
+             data={'model':alias,'max_tokens':1050,'messages':[{'role':'system','content':prompt},{'role':'user','content':json.dumps(payload,ensure_ascii=False)}],'stream':False}
+             if alias.startswith('sdnvidia/'):data['chat_template_kwargs']={'enable_thinking':False}
+             rq=urllib.request.Request(self.base+'/v1/chat/completions',json.dumps(data).encode(),{'Content-Type':'application/json','Authorization':'Bearer '+self.key})
+             with urllib.request.urlopen(rq,timeout=25 if E.get('MODE')=='router-test' else 7) as resp:text=json.load(resp)['choices'][0]['message']['content']
+             if isinstance(text,str) and text.strip():return text,model
+            except urllib.error.HTTPError as e:
+             if E.get('MODE')=='router-test':
+              message=e.read(2048).decode(errors='replace').lower()
+              flags=[x for x in ('invalid api key','unauthorized','no credentials','model not found','connection refused','fetch failed','invalid model','no available') if x in message]
+              print('Mock router HTTP',e.code,flags)
+            except Exception as e:
+             if E.get('MODE')=='router-test':print('Mock router exception:',type(e).__name__)
+            return None,None
+          router=Router()
           blocked=set()
+          router_attempted=False
           def brain(pool,prompt,payload,exclude=None):
+           global router_attempted
+           if not router_attempted and E.get('MODE') in ('scan','telegram') and pool:
+            router_attempted=True
+            try:router.start(pool)
+            except Exception:print('OmniRoute unavailable; direct routes remain enabled')
+           answer=router.ask(pool,prompt,payload,exclude)
+           if answer[0] is not None:return answer
            for name,url,key,m in pool:
             if m==exclude or (name,m) in blocked:continue
             try:
@@ -138,6 +197,30 @@ jobs:
             else:return 'idle',None
             api(url+'sendMessage',{'chat_id':int(owner),'text':answer[:3900],'link_preview_options':{'is_disabled':True}}); return status,None
            except Exception:return 'telegram_error',None
+          if E.get('MODE')=='router-test':
+           from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+           import threading
+           class Mock(BaseHTTPRequestHandler):
+            def log_message(self,*args):pass
+            def do_GET(self):
+             data=b'{"object":"list","data":[{"id":"mock-model","object":"model"}]}'
+             self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+            def do_POST(self):
+             print('Mock upstream request received',flush=True)
+             self.rfile.read(int(self.headers.get('Content-Length','0')))
+             text='direct-fallback' if self.path.startswith('/direct/') else 'router-answer'
+             data=json.dumps({'id':'mock-1','object':'chat.completion','created':1,'model':'mock-model','choices':[{'index':0,'message':{'role':'assistant','content':text},'finish_reason':'stop'}],'usage':{'prompt_tokens':1,'completion_tokens':1,'total_tokens':2}}).encode()
+             self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+           mock=ThreadingHTTPServer(('127.0.0.1',11434),Mock)
+           threading.Thread(target=mock.serve_forever,daemon=True).start()
+           router.start([('Mock','http://127.0.0.1:11434/v1/chat/completions','mock-only','mock-model')])
+           assert router.key and ('Mock','mock-model') in router.models,'mock provider failed setup'
+           pool=[('Mock','http://127.0.0.1:11434/direct/chat/completions','mock-only','mock-model')]
+           assert brain(pool,'test',{})==('router-answer','mock-model'),'router path did not return mock answer'
+           print('PASS: OmniRoute returned mock answer')
+           router.stop()
+           assert brain(pool,'test',{})==('direct-fallback','mock-model'),'direct path did not return mock answer'
+           print('PASS: direct fallback returned mock answer after stopping container');sys.exit()
           if E.get('MODE') in ('glm-test','nvidia-test','cohere-test'):
            mode=E['MODE']; wanted={'cohere-test':('Cohere','command-a-03-2025'),'glm-test':('OpenRouter','z-ai/glm-5.3:free'),'nvidia-test':('NVIDIA',E.get('NVIDIA_MODEL'))}[mode]
            route=next((r for r in routes() if (r[0],r[3])==wanted),None)
