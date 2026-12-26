@@ -1,0 +1,25 @@
+# Daily provider health report (skill a)
+
+## What runs
+- daily_health.py records successful and failed model attempts made by the existing brain in scan and Telegram modes, both OmniRoute and direct fallback. Provider/model IDs and UTC time only: never prompts, replies, keys, raw errors or chat IDs.
+- Existing Telegram polling calls maybe_daily after normal processing. The first poll after 09:00 Asia/Kolkata sends a concise previous-24-hour report to the existing configured private owner destination. Activation begins 2026-12-27, so development on 26 December sends no report.
+- Per model: chala N, fail N. Skipped, disabled, unconfigured and untested routes are UNKNOWN, not healthy. Catalog checks and discovery probes are not counted as user-work attempts. A failed router attempt plus successful direct fallback counts as one failure and one success.
+- No new model calls, probes, paid packages, services or subscriptions. Existing free-only gates and ordering remain unchanged. No new commands; /start /help /scan and all six Hinglish mappings stay unchanged. video.yml is untouched.
+
+## Delivery and bounds
+- Standard-library-only text module; health-events.jsonl retains at most 2000 attempts and 7 days, report uses the last 24 hours. At high volume coverage can be truncated. Output lists at most 20 provider/model names alphabetically and is capped at 3900 characters.
+- health-last-report.txt is updated only after Telegram confirms success. Existing serialized Signal Desk concurrency and operational diary commit save both health files. Failed sends leave no success marker; normal future polling can try delivery again.
+- Delivery is at-least-once: if Telegram succeeds but state persistence fails, a duplicate is possible. GitHub schedules may be delayed or disabled by GitHub; 09:00 is a not-before time, not an exact delivery SLA. No missed-day backfill. No history is fabricated for work before installation.
+- Telemetry I/O failure never interrupts the original command, but can leave monitoring incomplete. A complete run crash cannot be observed as a provider attempt by this in-process skill.
+
+## Isolated verification
+Run python3 daily_health.py --test (11 cases), then python3 -m unittest -v test_free_only (36 existing regressions).
+.github/workflows/daily-health-mock.yml runs only these offline tests and AST compilation of embedded Signal Desk Python. It has read-only repository permissions, no secrets, no live providers and no live Telegram messages. Cases cover success/failure counts, rolling window/future events, corrupt rows, production-mode gates, sanitized schema, once-per-day marker, failed delivery, start date/IST threshold, report bounds and mocked delivery with network blocked.
+
+## Repository manual: smart limits and maintenance
+1. Before each maintenance run, fetch/pull the latest source main; inspect current head and concurrent work. Wait for other owner tasks to finish; never overwrite their commits. Browser-only maintenance reads latest remote files instead of claiming a local git pull.
+2. Refresh ALL source files into a PRIVATE backup before modifying/deleting source files. The main repo stays PUBLIC by owner choice (26 December 2026); a backup must NEVER be public. Initial baseline: signal-desk-agent-backup, imported with history and all five branches from main ba575fb. If too large, create PRIVATE signal-desk-agent-backup-2, then -3. Recheck visibility every run. Backup copy is independent; it is not auto-synchronized by this skill.
+3. Add ONE small approved priority skill per run, isolated mock tests first, document results and commit links; no live Telegram test messages. Preserve /start /help /scan, all six aliases and video.yml. Keep changes $0 and secrets out of source, chat and reports.
+4. Keep skill implementations and instructions lightweight TEXT in separate files. Skill details belong in SKILLS.md / SKILLS-2.md / SKILLS-3.md as each grows (target <=12 KiB each); README is an index, not a full skill manual.
+5. Never commit new video/audio/binary outputs or big files. Put such deliverables in GitHub Releases, strictly LESS THAN 100 MB per file. Do not delete/migrate existing assets without a private backup and an explicit owner command.
+6. Priority after (a): (b) failed scan/video retry + alert, (c) weekly counts, then (d) ideas, (e) topic research, (f) Shorts metadata, (g) reminders, (h) video status, (i) analytics, (j) Sunday Top 5, (k) free/safe skill install, (l) prompt-to-skill isolated creation, (m) owner-command repo control with backup-before-delete. These are NOT implemented by this health skill. After all approved skills, research one useful open-source skill per run.
