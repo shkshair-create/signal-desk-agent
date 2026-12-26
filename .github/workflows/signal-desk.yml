@@ -278,5 +278,24 @@ jobs:
           for f in diary.jsonl telegram-offset.txt free-only-state.json free-only-events.jsonl; do [ ! -f "$f" ] || git add -- "$f"; done
           if ! git diff --cached --quiet; then
             git commit -m 'Record Signal Desk operational status'
-            git push
+            target="refs/heads/$GITHUB_REF_NAME"
+            for attempt in 1 2 3; do
+              if git push origin "HEAD:$target"; then
+                exit 0
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo '::error::Could not save Signal Desk state after three push attempts'
+                exit 1
+              fi
+              git fetch --no-tags origin "$target"
+              if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+                echo '::error::State push failed without a concurrent upstream update'
+                exit 1
+              fi
+              if ! git rebase FETCH_HEAD; then
+                git rebase --abort
+                echo '::error::Concurrent state changes conflict; upstream was not overwritten'
+                exit 1
+              fi
+            done
           fi
