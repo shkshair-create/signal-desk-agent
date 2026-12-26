@@ -175,4 +175,19 @@ class FreeOnlyTests(unittest.TestCase):
   self.assertEqual(len(selected),9)
   self.assertNotIn('brand-new:free',[r[3] for r in selected])
 
+ def test_paid_like_probe_text_never_activates(self):
+  api=self.api
+  def response(url,data=None,key=None):
+   if data is not None:return {'choices':[{'message':{'content':'Payment required; add a credit card'}}]}
+   return api(url,data,key)
+  self.w.api=response
+  self.assertEqual(self.w.discover([]),[])
+ def test_non_acknowledgement_probe_never_activates(self):
+  api=self.api
+  def response(url,data=None,key=None):
+   if data is not None:return {'choices':[{'message':{'content':'unusable reply'}}]}
+   return api(url,data,key)
+  self.w.api=response
+  self.assertEqual(self.w.discover([]),[])
+
 if __name__=='__main__':unittest.main(verbosity=2)
