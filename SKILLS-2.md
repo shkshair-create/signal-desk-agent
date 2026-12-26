@@ -41,3 +41,6 @@ Each poll handles up to 50 updates in order, not just the newest message. The of
 
 ## Photo understanding
 Send a Telegram photo in the configured private owner chat. The bot uses an image-input, text-output OpenRouter model only when its current catalog shows a zero-price :free route and the existing free-only guard permits it. It downloads a supported photo of at most 2 MB into memory and sends it to that model for a description; nothing from the photo is saved in Git. Do not send sensitive photos. If no eligible route or usable photo is available, the bot replies that the photo could not be described; there is no paid fallback.
+
+## Independent AI review
+Use `review: <draft>` or `important: <text>` in the private owner chat. The news/video-script scan also requires review before returning a draft. A separate enabled Gemini, Groq, OpenRouter, or Cloudflare provider reviews through the existing free-only watchdog. If it requests corrections, the drafting route gets one revision and the reviewer must approve it again. If no independent free route approves, the bot withholds the result. Do not include secrets or sensitive material: eligible providers receive review context. Future skill drafting, news rounds and important replies should call `review_work` before publishing; this helper does not install or execute code.

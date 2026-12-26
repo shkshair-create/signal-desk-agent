@@ -1,0 +1,48 @@
+name: Independent review isolated mocks
+on:
+  push:
+    branches: [independent-review-mock, main]
+    paths: ['independent_review.py', '.github/workflows/independent-review-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock independent review and revision
+        run: |
+          python3 - <<'PY'
+          from unittest.mock import Mock
+          import ast,pathlib,re,tempfile
+          from independent_review import review_work
+          a=('Gemini','mock','mock','draft-model')
+          b=('Groq','mock','mock','review-model')
+          c=('Cohere','mock','mock','unproven')
+          def result(s):return {'choices':[{'message':{'content':s}}]}
+          w=Mock()
+          assert review_work(w,[a,c],'draft',a[3],{}) is None and not w.infer.called
+          w.infer.side_effect=[result('REVISE: fix source'),result('corrected'),result('APPROVE')]
+          assert review_work(w,[a,b,c],'draft',a[3],{})=='corrected'
+          assert [x.args[0] for x in w.infer.call_args_list]==[b,a,b]
+          w.infer.side_effect=[result('REJECT')]
+          assert review_work(w,[a,b],'draft',a[3],{}) is None
+          w.infer.side_effect=RuntimeError('free proof unavailable')
+          assert review_work(w,[a,b],'draft',a[3],{}) is None
+          src=pathlib.Path('.github/workflows/signal-desk.yml').read_text().split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          tree=ast.parse('\n'.join(line[10:] for line in src.splitlines()))
+          keep=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('telegram','telegram_command')]
+          with tempfile.TemporaryDirectory() as d:
+              photo=[]
+              update={'update_id':1,'message':{'chat':{'id':42,'type':'private'},'text':'review: sample'}}
+              api=Mock(side_effect=[{'result':[update]},{'ok':True}]); reviewer=Mock(return_value='approved mock')
+              offset=pathlib.Path(d)/'offset'
+              ns=dict(E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'},pathlib=Mock(Path=lambda name:offset),re=re,api=api,routes=lambda **kw:[a,b],brain=Mock(return_value=('draft',a[3])),review_work=reviewer,watchdog=w)
+              exec(compile(ast.Module(body=keep,type_ignores=[]),'<isolated>','exec'),ns)
+              assert ns['telegram']()==('reviewed_reply',None)
+              assert api.call_args.args[1]['text']=='approved mock'
+              reviewer.assert_called_once()
+          print('PASS: isolated second-provider review, revision and owner routing; no network calls')
+          PY
