@@ -1,0 +1,26 @@
+name: Daily health isolated mocks
+on:
+  push:
+    paths: ['daily_health.py', '.github/workflows/daily-health-mock.yml', '.github/workflows/signal-desk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mock:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Offline health tests and free-only regressions
+        run: |
+          python3 daily_health.py --test
+          python3 -m unittest -v test_free_only
+          python3 - <<'PY'
+          import ast, pathlib
+          text=pathlib.Path('.github/workflows/signal-desk.yml').read_text()
+          source=text.split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          source='\n'.join(line[10:] for line in source.splitlines())
+          ast.parse(source)
+          print('PASS: Signal Desk embedded Python compiles; no execution or Telegram calls')
+          PY
