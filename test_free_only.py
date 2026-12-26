@@ -17,8 +17,8 @@ class FreeOnlyTests(unittest.TestCase):
   self.items=[{'id':'vendor/new:free','pricing':{'prompt':'0','completion':'0'}}]
   self.calls=[];self.notices=[];self.failure=None
   self.docs={
-   'Groq':'<h2>Free Plan</h2><table><tr><td>groq-new</td></tr></table><h2>Paid Plan</h2><p>paid-model</p>',
-   'Cloudflare':'10,000 neurons free. Upgrade to Workers Paid.',
+   'Groq':'<table><tr><th><button class="happy bg-black">Free Plan Limits</button><button>Developer Plan Limits</button></th></tr><tr><th>MODEL ID</th></tr><tr><td>groq-new</td></tr></table>',
+   'Cloudflare':'<p>10,000 neurons free. Upgrade to Workers Paid.</p><p>Some models require a paid billing method: <code>@cf/paid</code>.</p><table><tr><td>@cf/new</td><td>100 neurons</td></tr><tr><td>@cf/paid</td><td>100 neurons</td></tr></table>',
    'Gemini':'<h2>gemini-new</h2><table><tr><th>Price</th><th>Free Tier</th><th>Paid Tier</th></tr><tr><td>Input price</td><td>Free of charge</td><td>$1</td></tr><tr><td>Output price</td><td>Free of charge</td><td>$2</td></tr></table>'}
   self.w=Watchdog(self.env,self.api,self.doc,self.tmp.name,self.notices.append)
   self.net=patch.object(socket.socket,'connect',side_effect=AssertionError('network forbidden'));self.net.start();self.addCleanup(self.net.stop)
@@ -111,5 +111,68 @@ class FreeOnlyTests(unittest.TestCase):
   self.assertIn('watchdog.infer(route,data)',source)
   self.assertIn('watchdog.allowed(r)',source)
   self.assertIn('watchdog.error(selected_route,e.code,message)',source)
+
+ def test_decimal_tiny_positive_price_is_not_zero(self):
+  self.items[0]['pricing']['prompt']='1e-9999';self.assertFalse(self.w.allowed(self.route()))
+ def test_http_200_billing_error_disables(self):
+  self.w.api=lambda *args:{'error':{'code':'402','message':'payment required secret-value'}}
+  with self.assertRaises(SkipRoute):self.w.infer(self.route(),{})
+  self.assertIn('OpenRouter/vendor/new:free',self.w.state['disabled'])
+  self.assertEqual(self.calls,[])
+ def test_cloudflare_error_array_disables(self):
+  route=self.w.route('Cloudflare','@cf/new')
+  with self.assertRaises(SkipRoute):self.w.validate_response(route,{'success':False,'errors':[{'message':'billing required'}]})
+  self.assertIn(('Cloudflare','@cf/new'),self.w.blocked)
+ def test_http_200_rate_limit_not_promoted(self):
+  with self.assertRaises(SkipRoute):self.w.validate_response(self.route(),{'error':{'code':429,'message':'rate limit'}})
+  self.assertIn(('OpenRouter','vendor/new:free'),self.w.blocked)
+  self.assertEqual(self.w.state['disabled'],{})
+ def test_catalog_alias_tilde_supported(self):
+  self.items=[{'id':'~owner/new:free','pricing':{'prompt':'0','completion':'0'}}]
+  self.assertTrue(self.w.allowed(self.w.route('OpenRouter','~owner/new:free')))
+ def test_groq_paid_active_table_rejected(self):
+  self.docs['Groq']=self.docs['Groq'].replace('class="happy bg-black">Free','>Free').replace('<button>Developer','<button class="happy bg-black">Developer')
+  self.assertEqual(self.w.catalog('Groq',True),set())
+ def test_cloudflare_paid_exception_without_metadata_marker(self):
+  api=self.api
+  def catalog(url,data=None,key=None):
+   value=api(url,data,key)
+   if 'cloudflare.com' in url:
+    for item in value['result']:item.pop('paid_only',None)
+   return value
+  self.w.api=catalog
+  self.assertEqual(self.w.catalog('Cloudflare',True),{'@cf/new'})
+ def test_unpriced_cloudflare_model_rejected(self):
+  self.docs['Cloudflare']=self.docs['Cloudflare'].replace('@cf/new','@cf/other')
+  self.assertNotIn('@cf/new',self.w.catalog('Cloudflare',True))
+ def test_gemini_markdown_pricing_supported(self):
+  self.docs['Gemini']=self.docs['Gemini'].replace('<h2>gemini-new</h2>','## Friendly Name {#gemini-new}\n')
+  self.assertEqual(self.w.catalog('Gemini',True),{'gemini-new'})
+ def test_gemini_no_cross_table_price_borrowing(self):
+  self.docs['Gemini']='<h2>gemini-new</h2><table><tr><th>Feature</th><th>Free Tier</th></tr><tr><td>Input price</td><td>Free of charge</td></tr></table><table><tr><th>Feature</th><th>Free Tier</th></tr><tr><td>Output price</td><td>Free of charge</td></tr></table>'
+  self.assertEqual(self.w.catalog('Gemini',True),set())
+ def test_success_automatically_activates_without_owner_callback(self):
+  self.env['MODE']='telegram'
+  result=self.w.discover([])
+  self.assertEqual(len(result),4);self.assertEqual(self.notices,[])
+  self.assertEqual(len(self.w.extend([])),4)
+ def test_command_aliases_and_new_model_admission(self):
+  import ast
+  path=pathlib.Path('.github/workflows/signal-desk.yml')
+  source=path.read_text().split("python3 - <<'PY'\n",1)[1].split('\n          PY',1)[0]
+  source='\n'.join(line[10:] if line.startswith(' '*10) else line for line in source.splitlines())
+  tree=ast.parse(source)
+  command=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='telegram_command')
+  namespace={};exec(compile(ast.Module(body=[command],type_ignores=[]),'commands','exec'),namespace)
+  for text,expected in {'news nikalo':'/scan','scan karo':'/scan','khabrein dikhao':'/scan','kya haal':'/start','haal bata':'/start','madad':'/help','/scan':'/scan','/start':'/start','/help':'/help'}.items():
+   self.assertEqual(namespace['telegram_command'](text),expected)
+  route=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='routes')
+  from types import SimpleNamespace
+  guard=SimpleNamespace(discover=lambda p:p,extend=lambda p:p,allowed=lambda r:True)
+  namespace={'E':{'MODE':'telegram','OPENROUTER_API_KEY':'mock'},'watchdog':guard}
+  exec(compile(ast.Module(body=[route],type_ignores=[]),'routes','exec'),namespace)
+  selected=namespace['routes']()
+  self.assertEqual(len(selected),9)
+  self.assertNotIn('brand-new:free',[r[3] for r in selected])
 
 if __name__=='__main__':unittest.main(verbosity=2)
