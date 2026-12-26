@@ -28,7 +28,7 @@ jobs:
           docker network disconnect bridge smoke-ollama
           export INITIAL_PASSWORD=$(openssl rand -hex 32)
           export JWT_SECRET=$(openssl rand -hex 32)
-          docker run -d --name smoke-router --network smoke-local -e INITIAL_PASSWORD -e JWT_SECRET -e REQUIRE_API_KEY=true cheaperinference/omniroute:latest >/dev/null
+          docker run -d --name smoke-router --network smoke-local -e INITIAL_PASSWORD -e JWT_SECRET -e REQUIRE_API_KEY=true -e LOG_LEVEL=debug cheaperinference/omniroute:latest >/dev/null
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' smoke-router)
           base=http://$ip:20128
           for i in $(seq 1 40); do
@@ -42,11 +42,21 @@ jobs:
           jq -cn '{password:env.INITIAL_PASSWORD}' | post api/auth/login >/dev/null
           echo 'Configuring local Ollama provider'
           provider=$(printf '%s' '{"type":"openai-compatible","apiType":"chat","name":"Local Ollama","prefix":"ollama","baseUrl":"http://host.docker.internal:11434/v1"}' | post api/provider-nodes | jq -er '.node.id')
-          jq -cn --arg p "$provider" '{provider:$p,name:"Local Ollama",apiKey:"ollama-local"}' | post api/providers >/dev/null
+          connection=$(jq -cn --arg p "$provider" '{provider:$p,name:"Local Ollama",apiKey:"ollama-local"}' | post api/providers | jq -er '.connection.id')
           echo 'Creating ephemeral router key'
-          key=$(printf '%s' '{"name":"isolated smoke"}' | post api/keys | jq -er '.key | select(type == "string" and length > 0)')
+          jq -cn --arg c "$connection" '{name:"isolated smoke",allowedConnections:[$c]}' | post api/keys > "$tmp/key.json"
+          key=$(jq -er '.key | select(type == "string" and length > 0 and test("^[^[:space:]]+$"))' "$tmp/key.json")
+          kid=$(jq -er '.id' "$tmp/key.json")
+          jq -e --arg c "$connection" '.allowedConnections | index($c) != null' "$tmp/key.json" >/dev/null
+          curl -fsS -b "$tmp/cookies" "$base/api/keys" | jq -e --arg id "$kid" '(.keys // .apiKeys // []) | any(.id == $id and .isActive != false)' >/dev/null && echo 'Key present and not disabled' || echo 'Key list did not confirm active state'
           printf 'Authorization: Bearer %s\n' "$key" > "$tmp/auth"
           echo 'Requesting inference through OmniRoute'
-          curl -fsS --max-time 120 -H "@$tmp/auth" -H 'Content-Type: application/json' --data '{"model":"ollama/llama3.2:1b","messages":[{"role":"user","content":"Say hello in one short sentence."}],"max_tokens":48,"stream":false}' "$base/v1/chat/completions" -o "$tmp/result"
+          status=$(curl -sS --max-time 120 -w '%{http_code}' -H "@$tmp/auth" -H 'Content-Type: application/json' --data '{"model":"ollama/llama3.2:1b","messages":[{"role":"user","content":"Say hello in one short sentence."}],"max_tokens":48,"stream":false}' "$base/v1/chat/completions" -o "$tmp/result")
+          echo "Inference HTTP $status"
+          if [ "$status" != 200 ]; then
+            jq -r '(.error.message // .message // .error // "") | tostring | ascii_downcase | if test("invalid api key") then "Router reports invalid API key" elif test("api key.*required|missing.*api key") then "Router reports missing API key" elif test("unauthorized") then "Router reports unauthorized" else "No recognized authorization diagnostic" end' "$tmp/result" || true
+            docker logs smoke-router 2>&1 | awk 'BEGIN{IGNORECASE=1} /invalid api key/{bad++} /api key provided/{seen++} /api key.*required/{missing++} END{printf "Router log markers: invalid=%d provided=%d required=%d\n",bad,seen,missing}'
+            exit 1
+          fi
           jq -e '.choices[0].message.content | strings | length > 0' "$tmp/result" >/dev/null
           echo 'PASS: OmniRoute returned a nonempty completion from local Ollama llama3.2:1b.'
