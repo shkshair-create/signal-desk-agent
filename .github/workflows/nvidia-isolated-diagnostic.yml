@@ -1,0 +1,41 @@
+name: NVIDIA isolated alternative diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nvidia-alternative:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+      - name: Pull latest main
+        run: git pull --ff-only origin main
+      - name: Test free NVIDIA alternative only
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_TRIAL_ONLY: ${{ vars.NVIDIA_TRIAL_ONLY }}
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error,sys,time
+          if os.environ.get('NVIDIA_TRIAL_ONLY')!='true': sys.exit('trial-only guard not enabled')
+          key=os.environ.get('NVIDIA_API_KEY')
+          if not key: sys.exit('NVIDIA key not configured')
+          model='nvidia/nemotron-3.5-lightning-30b-a3b'
+          base='https://integrate.api.nvidia.com/v1'
+          try:
+           with urllib.request.urlopen(base+'/models',timeout=12) as r: ids={m['id'] for m in json.load(r)['data']}
+           if model not in ids: sys.exit('alternative not in active catalog')
+           print('catalog: active; endpoint: '+base+'/chat/completions; model: '+model)
+           payload={'model':model,'messages':[{'role':'user','content':'Reply with the word OK only.'}],'max_tokens':1024,'stream':False,'chat_template_kwargs':{'enable_thinking':False}}
+           req=urllib.request.Request(base+'/chat/completions',data=json.dumps(payload).encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'})
+           start=time.monotonic()
+           with urllib.request.urlopen(req,timeout=12) as r: result=json.load(r)
+           text=(result.get('choices') or [{}])[0].get('message',{}).get('content','')
+           if not isinstance(text,str) or not text.strip():sys.exit('nvidia-alternative: no usable response')
+           print('nvidia-alternative: usable response; elapsed %.2fs'%(time.monotonic()-start))
+          except urllib.error.HTTPError as exc: sys.exit('nvidia-alternative: HTTP '+str(exc.code))
+          except Exception as exc: sys.exit('nvidia-alternative: '+type(exc).__name__)
+          PY
