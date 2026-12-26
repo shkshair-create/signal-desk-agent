@@ -62,3 +62,6 @@ Try `dummydata: csv 5` or `dummydata: json 5` (1–20 rows). Generates determini
 
 ## Idea bank
 Send `idea: <note>` to save and `ideas` to list in the configured private owner chat. Up to 20 ideas, 160 characters each. Only authenticated ciphertext is kept in Git. The Telegram token protects persisted ideas via a separate derived key; rotating it makes existing ideas unreadable.
+
+## Timezone conversion (upstream adaptation)
+Use `timezone: 2026-12-26 19:00 Asia/Kolkata -> Europe/London`. Uses the supplied date and IANA zones, shows the converted date and offset, and refuses ambiguous or nonexistent local times at daylight-saving transitions. This local standard-library implementation has no MCP server, credentials or network calls. Inspired by the [MCP Time server](https://github.com/modelcontextprotocol/servers/tree/main/src/time).
