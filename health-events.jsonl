@@ -11,3 +11,9 @@
 {"model": "google/gemma-4-31b-it:free", "provider": "OpenRouter", "result": "failed", "utc": "2026-12-26T11:57:24.874736+00:00"}
 {"model": "gemini-3.5-flash-lite", "provider": "Gemini", "result": "ok", "utc": "2026-12-26T11:57:27.548209+00:00"}
 {"model": "gemini-3.5-flash-lite", "provider": "Gemini", "result": "ok", "utc": "2026-12-26T11:57:32.037095+00:00"}
+{"model": "z-ai/glm-5.3:free", "provider": "OpenRouter", "result": "failed", "utc": "2026-12-26T14:27:06.163218+00:00"}
+{"model": "z-ai/glm-5.3:free", "provider": "OpenRouter", "result": "failed", "utc": "2026-12-26T14:27:06.556897+00:00"}
+{"model": "google/gemma-4-26b-a4b-it:free", "provider": "OpenRouter", "result": "failed", "utc": "2026-12-26T14:27:06.751888+00:00"}
+{"model": "google/gemma-4-31b-it:free", "provider": "OpenRouter", "result": "failed", "utc": "2026-12-26T14:27:06.905776+00:00"}
+{"model": "gemini-3.5-flash-lite", "provider": "Gemini", "result": "ok", "utc": "2026-12-26T14:27:08.552148+00:00"}
+{"model": "gemini-3.5-flash-lite", "provider": "Gemini", "result": "ok", "utc": "2026-12-26T14:27:16.209780+00:00"}
