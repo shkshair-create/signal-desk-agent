@@ -77,3 +77,6 @@ Use `shorts: <video topic and supported facts>` for a title, description and tag
 
 ## Calendar event text (upstream adaptation)
 Use `calendar: 2026-12-26 19:00 | 30 | Plan next video` (IST, minutes). Copy the returned text into an `.ics` file and import it manually. No invitation, calendar connection, file persistence or network calls. This narrow local implementation was inspired by [PyCalendar icalendar](https://github.com/PyCalendar/icalendar) (BSD-2-Clause); no upstream code is installed.
+
+## Video render and artifact status
+Use `video status`, `render status`, or `upload status`. Reads the latest main-branch run of the public `video.yml` workflow and checks whether its GitHub video artifact is listed or expired. YouTube publishing is not tracked; a successful render or GitHub artifact is not a YouTube upload. No credentials or video workflow changes.
