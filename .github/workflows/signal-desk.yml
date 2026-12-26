@@ -384,7 +384,8 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          for f in diary.jsonl telegram-offset.txt free-only-state.json free-only-events.jsonl health-events.jsonl health-last-report.txt owner-reminders.enc activity-counts.json; do [ ! -f "$f" ] || git add -- "$f"; done
+          for f in diary.jsonl telegram-offset.txt free-only-state.json free-only-events.jsonl health-events.jsonl health-last-report.txt owner-reminders.enc; do [ ! -f "$f" ] || git add -- "$f"; done
+          if [ -f activity-counts.json ]; then git add -- activity-counts.json; fi
           if ! git diff --cached --quiet; then
             git commit -m 'Record Signal Desk operational status'
             target="refs/heads/$GITHUB_REF_NAME"
