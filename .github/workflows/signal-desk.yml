@@ -220,6 +220,7 @@ jobs:
           def metric(kind):
            try:Counts(pathlib.Path('activity-counts.json')).add(kind,datetime.datetime.now(datetime.timezone.utc))
            except (OSError,ValueError,TypeError):print('Activity counter write unconfirmed')
+          from dummy_data import dummy_data
           def telegram():
            token=E.get('TELEGRAM_BOT_TOKEN',''); owner=E.get('TELEGRAM_CHAT_ID',''); state=pathlib.Path('telegram-offset.txt'); off=int(state.read_text()) if state.exists() else 0
            if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not owner.isdecimal():return 'telegram_not_configured',None
@@ -248,6 +249,8 @@ jobs:
              status='weekly_counts'
              try:answer=Counts(pathlib.Path('activity-counts.json')).summary(datetime.datetime.now(datetime.timezone.utc),raw_api)
              except (OSError,ValueError,TypeError):answer='Bhai, weekly totals abhi available nahi hain.'
+            elif re.match(r'^dummydata\s*:',text,re.I):
+             status='dummy_data'; answer=dummy_data(text)
             elif re.match(r'^status3p\s*:',text,re.I):
              status='status_3p'; answer=status_3p(text)
             elif text.lower().startswith(('review:', 'important:')):
