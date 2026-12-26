@@ -5,6 +5,7 @@ import json
 import pathlib
 import re
 import urllib.error
+from decimal import Decimal, InvalidOperation
 
 CATALOGS = {
  'OpenRouter': 'https://openrouter.ai/api/v1/models',
@@ -13,7 +14,7 @@ CATALOGS = {
 }
 DOCS = {
  'Groq': 'https://console.groq.com/docs/rate-limits',
- 'Gemini': 'https://ai.google.dev/gemini-api/docs/pricing',
+ 'Gemini': 'https://aistudio.google.com/docs/pricing.md',
  'Cloudflare': 'https://developers.cloudflare.com/workers-ai/platform/pricing/',
 }
 ENDPOINTS = {
@@ -34,8 +35,8 @@ class SkipRoute(Exception):
 def zero_price(item):
  try:
   p=item['pricing']
-  return all(float(p[k]) == 0 for k in ('prompt','completion')) and all(float(v)==0 for v in p.values())
- except (KeyError,TypeError,ValueError):
+  return all(Decimal(str(p[k])) == 0 for k in ('prompt','completion')) and all(Decimal(str(v))==0 for v in p.values())
+ except (KeyError,TypeError,ValueError,InvalidOperation):
   return False
 
 def billing_failure(code, message):
@@ -43,7 +44,7 @@ def billing_failure(code, message):
  return code==402 or bool(re.search(r'payment.?required|billing|insufficient.?credit|credit.?balance|out.of.credits|paid.?quota|quota.*(?:paid|payment|upgrade)|(?:upgrade|payment).*quota',text))
 
 def clean_id(value):
- return isinstance(value,str) and bool(re.fullmatch(r'[A-Za-z0-9@_./:+-]{1,180}',value))
+ return isinstance(value,str) and bool(re.fullmatch(r'[A-Za-z0-9@_~./:+-]{1,180}',value))
 
 class Watchdog:
  def __init__(self, env, api, read_text, root='.', notice=None):
@@ -88,14 +89,30 @@ class Watchdog:
    key=self.env.get(KEYS[name],'')
    if name=='Cloudflare':
     base=self.endpoint(name).split('/ai/')[0]
-    page=self.api(base+'/ai/models/search?per_page=1000',None,key)
-    doc=html.unescape(re.sub('<[^>]+>',' ',self.read_text(DOCS[name]))).lower()
+    entries=[]
+    for number in range(1,11):
+     page=self.api(base+'/ai/models/search?per_page=100&page='+str(number),None,key)
+     entries.extend(page.get('result',[]))
+     info=page.get('result_info',{})
+     if number>=info.get('total_pages',1):break
+    page={'result':entries}
+    source=re.sub(r'<(?:script|style)\b[^>]*>.*?</(?:script|style)>','',self.read_text(DOCS[name]),flags=re.I|re.S)
+    doc=html.unescape(re.sub('<[^>]+>',' ',source)).lower()
+    restricted=set()
+    for paragraph in re.findall(r'<p\b[^>]*>(.*?)</p>',source,re.I|re.S):
+     text=html.unescape(re.sub('<[^>]+>',' ',paragraph)).lower()
+     if re.search(r'paid billing|paid.only|require.*(?:payment|billing|credit)|prepaid',text):
+      restricted.update(re.findall(r'@cf/[a-z0-9_./+-]+',text))
+    priced=set()
+    for row in re.findall(r'<tr\b[^>]*>(.*?)</tr>',source,re.I|re.S):
+     cells=re.findall(r'<t[hd]\b[^>]*>(.*?)</t[hd]>',row,re.I|re.S)
+     if cells:priced.update(re.findall(r'@cf/[a-zA-Z0-9_./+-]+',html.unescape(re.sub('<[^>]+>',' ',cells[0]))))
     # Native models only. Partner/paid-only models are never auto-promoted.
     free_account_policy='10,000' in doc and 'free' in doc and 'workers paid' in doc
     if free_account_policy:
      for m in page.get('result',[]):
       model=m.get('name',''); task=m.get('task',{}).get('name','').lower()
-      if model.startswith('@cf/') and task=='text generation' and not m.get('paid_only',False):result.add(model)
+      if model.startswith('@cf/') and model in priced and model.lower() not in restricted and task=='text generation' and not m.get('paid_only',False):result.add(model)
    else:
     url=CATALOGS[name]
     # Gemini accepts x-goog-api-key, not Bearer, on its native model catalog.
@@ -103,32 +120,36 @@ class Watchdog:
     if name=='OpenRouter':
      result={m['id'] for m in page.get('data',[]) if m.get('id','').endswith(':free') and zero_price(m)}
     elif name=='Groq':
-     doc=self.read_text(DOCS[name])
-     # Only model IDs actually in an explicitly labelled Free Plan section/table.
-     text=html.unescape(re.sub('<[^>]+>',' ',doc))
+     doc=re.sub(r'<(?:script|style)\b[^>]*>.*?</(?:script|style)>','',self.read_text(DOCS[name]),flags=re.I|re.S)
+     sections=[]
+     for table in re.findall(r'<table\b[^>]*>.*?</table>',doc,re.I|re.S):
+      buttons=re.findall(r'<button\b([^>]*)>(.*?)</button>',table,re.I|re.S)
+      active=[html.unescape(re.sub('<[^>]+>',' ',text)).strip() for attrs,text in buttons if re.search(r'aria-selected=["\']true|data-state=["\']active|\bhappy\b',attrs)]
+      if active==['Free Plan Limits']:sections.append(table)
      match=re.search(r'<h[1-6]\b[^>]*>[^<]*Free Plan[^<]*</h[1-6]>(.*?)(?=<h[1-6]\b|$)',doc,re.I|re.S)
-     section=html.unescape(re.sub('<[^>]+>',' ',match.group(1))) if match else ''
+     if match:sections.append(match.group(1))
+     section=' '.join(html.unescape(re.sub('<[^>]+>',' ',part)) for part in sections)
      result={m['id'] for m in page.get('data',[]) if m.get('active',True) and clean_id(m.get('id')) and re.search(r'(?<![\w/-])'+re.escape(m['id'])+r'(?![\w/-])',section)}
     elif name=='Gemini':
      doc=self.read_text(DOCS[name])
-     # Keep heading/table boundaries; do not borrow one model's free price for another.
-     sections=re.split(r'(?=<h2\b)',doc,flags=re.I)
+     # Official HTML and advertised Markdown share model-local pricing tables.
+     sections=re.split(r'(?=<h2\b)|(?=^## )',doc,flags=re.I|re.M)
      for m in page.get('models',[]):
       model=m.get('name','').removeprefix('models/')
       if 'generateContent' not in m.get('supportedGenerationMethods',[]):continue
       for section in sections:
-       heading=section.split('</h2>',1)[0]
+       heading=section.split('\n',1)[0] if section.startswith('## ') else section.split('</h2>',1)[0]
        if not re.search(r'(?<![\w-])'+re.escape(model)+r'(?![\w-])',heading):continue
-       rows=re.findall(r'<tr\b[^>]*>(.*?)</tr>',section,re.I|re.S)
-       headers=[]; found=set()
-       for row in rows:
-        cells=[html.unescape(re.sub('<[^>]+>',' ',v)).strip().lower() for v in re.findall(r'<t[hd]\b[^>]*>(.*?)</t[hd]>',row,re.I|re.S)]
-        if any('free tier' in c for c in cells):headers=cells;continue
-        index=next((i for i,c in enumerate(headers) if 'free tier' in c),-1)
-        if index>=0 and len(cells)>index and 'free of charge' in cells[index]:
-         if cells and 'input price' in cells[0]:found.add('input')
-         if cells and 'output price' in cells[0]:found.add('output')
-       if found=={'input','output'}:result.add(model)
+       for table in re.findall(r'<table\b[^>]*>.*?</table>',section,re.I|re.S):
+        headers=[];found=set()
+        for row in re.findall(r'<tr\b[^>]*>(.*?)</tr>',table,re.I|re.S):
+         cells=[html.unescape(re.sub('<[^>]+>',' ',v)).strip().lower() for v in re.findall(r'<t[hd]\b[^>]*>(.*?)</t[hd]>',row,re.I|re.S)]
+         if any('free tier' in c for c in cells):headers=cells;continue
+         index=next((i for i,c in enumerate(headers) if 'free tier' in c),-1)
+         if index>=0 and len(cells)>index and cells[index]=='free of charge':
+          if cells and 'input price' in cells[0]:found.add('input')
+          if cells and 'output price' in cells[0]:found.add('output')
+        if found=={'input','output'}:result.add(model)
   except Exception:
    result=set()  # Catalog/pricing outage must fail closed, including expired cache.
   result={m for m in result if clean_id(m)}; self.cache[name]=result
@@ -149,9 +170,19 @@ class Watchdog:
   name,_,_,model=route
   if billing_failure(code,message):self.audit(name,model,'billing-blocked')
   elif code==429:self.blocked.add((name,model))
+ def validate_response(self,route,result):
+  if not isinstance(result,dict):raise SkipRoute()
+  error=result.get('error') or result.get('errors')
+  if error or result.get('success') is False:
+   code=error.get('code',0) if isinstance(error,dict) else 0
+   try:code=int(code)
+   except (TypeError,ValueError):code=0
+   self.error(route,code,json.dumps(error,ensure_ascii=True))
+   raise SkipRoute()
+  return result
  def infer(self,route,payload):
   if not self.allowed(route):raise SkipRoute()
-  try:return self.api(route[1],payload,route[2])
+  try:return self.validate_response(route,self.api(route[1],payload,route[2]))
   except urllib.error.HTTPError as exc:
    self.error(route,exc.code,exc.read(4096).decode(errors='replace'));raise SkipRoute() from None
  def extend(self,pool):
@@ -163,7 +194,7 @@ class Watchdog:
    if (name,model) not in known and self.allowed(route):tail.append(route);known.add((name,model))
   return pool+tail
  def discover(self,pool):
-  today=datetime.date.today().isoformat()
+  today=datetime.datetime.now(datetime.timezone.utc).date().isoformat()
   if self.state.get('checked')==today:return self.extend(pool)
   known={(r[0],r[3]) for r in pool}|{(i.get('provider'),i.get('model')) for i in self.state.get('discovered',[])}
   attempts=0
