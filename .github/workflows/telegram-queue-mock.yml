@@ -1,0 +1,12 @@
+name: Telegram queue isolated mocks
+on:
+  push:
+    branches: [telegram-queue-mock]
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Queue implementation pending'
