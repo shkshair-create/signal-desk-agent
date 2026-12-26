@@ -50,3 +50,6 @@ Production uses the official OmniRoute 3.8.56 Docker image pinned to its manifes
 
 ## Owner reminders
 In the private owner chat: `reminder: 19:00 - call home` or `shaam 7 baje yaad dila: call home`. Times are Asia/Kolkata; if today's time has passed, it uses tomorrow. Delivery waits for a scheduled poll, which can be delayed. The public repo stores only authenticated ciphertext, not notes or due times. Rotating the bot token makes old pending reminders unreadable; re-enter them. Failed sends stay pending; a crash or failed state push can cause a repeated delivery.
+
+## 3P status draft (upstream adaptation)
+Type `status3p:` then add separate lines beginning `progress:`, `plans:` and `problems:`. The bot formats only the facts supplied; missing sections are marked. This is a draft sent only back to the owner, with no connectors, external fetches or API keys. For independent AI review, use `review:` on the result. Inspired by [Anthropic's internal-comms skill](https://github.com/anthropics/skills/tree/main/skills/internal-comms) (Apache-2.0); local implementation written for Signal Desk.
