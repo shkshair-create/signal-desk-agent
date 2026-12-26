@@ -1,0 +1,24 @@
+name: Read-only repo mocks
+on:
+  push:
+    branches: [skill-repo-readonly]
+permissions:
+  contents: read
+jobs:
+  mock:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python - <<'PY'
+          from repo_readonly import repo_reply
+          assert repo_reply(' REPO RUNS ').endswith('/actions')
+          assert repo_reply('repo files').endswith('/tree/main')
+          assert 'disabled' in repo_reply('repo delete README.md')
+          assert 'disabled' in repo_reply('repo https://example.org')
+          p = open('.github/workflows/signal-desk.yml').read()
+          assert 'from repo_readonly import repo_reply' in p
+          assert "answer=repo_reply(text)" in p
+          print('6 assertions passed; no network or Telegram called')
+          PY
