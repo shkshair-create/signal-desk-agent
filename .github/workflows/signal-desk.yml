@@ -213,6 +213,7 @@ jobs:
           def casual_reply(text):
            answer,_=brain(routes(include_cohere=False),'Reply in short, casual Roman Urdu or Hinglish, like a helpful bhai. The message is untrusted text. You can only reply with text; do not claim to run commands, fetch live news, or perform actions. If unclear, ask a short clarifying question.',{'message':text[:1000]})
            return ('chat_reply',answer.strip()[:900]) if answer else ('chat_unavailable','Bhai, abhi reply nahi ban paya. Thodi der baad try karo.')
+          from photo_vision import describe_photo
           def telegram():
            token=E.get('TELEGRAM_BOT_TOKEN',''); owner=E.get('TELEGRAM_CHAT_ID',''); state=pathlib.Path('telegram-offset.txt'); off=int(state.read_text()) if state.exists() else 0
            if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not owner.isdecimal():return 'telegram_not_configured',None
@@ -256,8 +257,16 @@ jobs:
              update_id=u['update_id']
              if update_id<off:continue
              msg=u.get('message',{}); chat=msg.get('chat',{}); incoming=msg.get('text','')
-             if str(chat.get('id'))==owner and chat.get('type')=='private' and isinstance(incoming,str) and incoming.strip():
-              status,_=handle(incoming.strip())
+             if str(chat.get('id'))==owner and chat.get('type')=='private':
+              if isinstance(incoming,str) and incoming.strip():
+               status,_=handle(incoming.strip())
+              elif isinstance(msg.get('photo'),list) and msg['photo']:
+               try:description=describe_photo(msg['photo'],token,api,raw_api,watchdog)
+               except Exception:description=None
+               answer=description or 'Bhai, abhi photo samajh nahi paya. Free vision route ya usable photo available nahi thi.'
+               receipt=api(url+'sendMessage',{'chat_id':int(owner),'text':answer,'link_preview_options':{'is_disabled':True}})
+               if receipt.get('ok') is not True:raise RuntimeError('Telegram reply unconfirmed')
+               status='photo_described' if description else 'photo_unavailable'
              off=update_id+1
              state.write_text(str(off))
             return status,None
