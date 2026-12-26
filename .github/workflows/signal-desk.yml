@@ -216,6 +216,10 @@ jobs:
            return ('chat_reply',answer.strip()[:900]) if answer else ('chat_unavailable','Bhai, abhi reply nahi ban paya. Thodi der baad try karo.')
           from photo_vision import describe_photo
           from status_3p import status_3p
+          from weekly_counts import Counts
+          def metric(kind):
+           try:Counts(pathlib.Path('activity-counts.json')).add(kind,datetime.datetime.now(datetime.timezone.utc))
+           except (OSError,ValueError,TypeError):print('Activity counter write unconfirmed')
           def telegram():
            token=E.get('TELEGRAM_BOT_TOKEN',''); owner=E.get('TELEGRAM_CHAT_ID',''); state=pathlib.Path('telegram-offset.txt'); off=int(state.read_text()) if state.exists() else 0
            if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',token) or not owner.isdecimal():return 'telegram_not_configured',None
@@ -223,6 +227,7 @@ jobs:
            def handle(text, update_id):
             cmd=telegram_command(text)
             if cmd=='/scan':
+             if measure:=globals().get('metric'):measure('scans')
              status,draft=run_scan(job); answer=draft or 'Bhai, abhi reviewed draft nahi bana: '+status
             elif cmd in ('/start','/help'):
              status='help'; answer='Bhai, /scan bhejo. Main fresh stories se Hindi script plan banaunga; YouTube pe kuch post nahi hoga.'
@@ -239,6 +244,10 @@ jobs:
               status='reminder_saved'; answer='Bhai, reminder set: '+when
              except (ValueError,ImportError):answer='Bhai, reminder set nahi hua. Try: reminder: 19:00 - kaam'
              except Exception:answer='Bhai, reminder storage unavailable hai.'
+            elif text.strip().lower() in ('weekly','weekly counts','hafte ka hisaab'):
+             status='weekly_counts'
+             try:answer=Counts(pathlib.Path('activity-counts.json')).summary(datetime.datetime.now(datetime.timezone.utc),raw_api)
+             except (OSError,ValueError,TypeError):answer='Bhai, weekly totals abhi available nahi hain.'
             elif re.match(r'^status3p\s*:',text,re.I):
              status='status_3p'; answer=status_3p(text)
             elif text.lower().startswith(('review:', 'important:')):
@@ -297,6 +306,7 @@ jobs:
              if str(chat.get('id'))==owner and chat.get('type')=='private':
               if isinstance(incoming,str) and incoming.strip():
                status,_=handle(incoming.strip(),update_id)
+               if measure:=globals().get('metric'):measure('replies')
               elif isinstance(msg.get('photo'),list) and msg['photo']:
                try:description=describe_photo(msg['photo'],token,api,raw_api,watchdog)
                except Exception:description=None
@@ -304,6 +314,7 @@ jobs:
                receipt=api(url+'sendMessage',{'chat_id':int(owner),'text':answer,'link_preview_options':{'is_disabled':True}})
                if receipt.get('ok') is not True:raise RuntimeError('Telegram reply unconfirmed')
                status='photo_described' if description else 'photo_unavailable'
+               if measure:=globals().get('metric'):measure('replies')
              off=update_id+1
              state.write_text(str(off))
             return status,None
@@ -348,6 +359,7 @@ jobs:
            print(mode+': usable response');sys.exit()
           if E.get('MODE')=='smoke':
            assert brain([], '', {})==(None,None); assert bool(re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+','123:abc')); print('Smoke checks passed');sys.exit()
+          if E.get('MODE')=='scan':metric('scans')
           try:
            status,draft=telegram() if E.get('MODE')=='telegram' else run_scan(job)
           except Exception:status,draft='job_error',None
@@ -372,7 +384,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          for f in diary.jsonl telegram-offset.txt free-only-state.json free-only-events.jsonl health-events.jsonl health-last-report.txt owner-reminders.enc; do [ ! -f "$f" ] || git add -- "$f"; done
+          for f in diary.jsonl telegram-offset.txt free-only-state.json free-only-events.jsonl health-events.jsonl health-last-report.txt owner-reminders.enc activity-counts.json; do [ ! -f "$f" ] || git add -- "$f"; done
           if ! git diff --cached --quiet; then
             git commit -m 'Record Signal Desk operational status'
             target="refs/heads/$GITHUB_REF_NAME"
