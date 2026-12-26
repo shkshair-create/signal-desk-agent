@@ -34,4 +34,4 @@ Run python3 daily_health.py --test (13 cases), then python3 -m unittest -v test_
 - Explicit commands preserve the existing scan/help aliases. The offline Actions checks mock the Wikipedia adapter and the Telegram routing.
 
 ## Scan retry
-Transient scan failures retry once. Rejected drafts are never retried. A scheduled scan without a reviewed result attempts an owner alert; an owner `/scan` receives its normal status reply. This does not change the video workflow.
+Transient scan failures retry once. Rejected drafts are never retried. A scheduled scan without a reviewed result attempts an owner alert; an owner `/scan` receives its normal status reply. A separate recovery workflow retries failed jobs once for same-repository main-branch video dispatches and alerts the owner if recovery fails. The original video.yml is unchanged.
