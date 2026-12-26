@@ -5,3 +5,9 @@
 {"model": "gemini-3.5-flash-lite", "provider": "Gemini", "result": "ok", "utc": "2026-12-26T08:46:31.901645+00:00"}
 {"model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "provider": "Cloudflare", "result": "failed", "utc": "2026-12-26T08:46:40.442356+00:00"}
 {"model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "provider": "Cloudflare", "result": "ok", "utc": "2026-12-26T08:46:41.149676+00:00"}
+{"model": "z-ai/glm-5.3:free", "provider": "OpenRouter", "result": "failed", "utc": "2026-12-26T11:57:24.203223+00:00"}
+{"model": "z-ai/glm-5.3:free", "provider": "OpenRouter", "result": "failed", "utc": "2026-12-26T11:57:24.656835+00:00"}
+{"model": "google/gemma-4-26b-a4b-it:free", "provider": "OpenRouter", "result": "failed", "utc": "2026-12-26T11:57:24.759605+00:00"}
+{"model": "google/gemma-4-31b-it:free", "provider": "OpenRouter", "result": "failed", "utc": "2026-12-26T11:57:24.874736+00:00"}
+{"model": "gemini-3.5-flash-lite", "provider": "Gemini", "result": "ok", "utc": "2026-12-26T11:57:27.548209+00:00"}
+{"model": "gemini-3.5-flash-lite", "provider": "Gemini", "result": "ok", "utc": "2026-12-26T11:57:32.037095+00:00"}
