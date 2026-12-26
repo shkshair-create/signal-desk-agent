@@ -1,0 +1,30 @@
+name: Public media cleanup isolated checks
+on:
+  push:
+    branches: [photo-cleanup-mock]
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Check tracked references and unchanged video workflow
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess
+          def git(*args): return subprocess.check_output(['git',*args])
+          base=git('merge-base','HEAD','origin/main').decode().strip()
+          files=git('ls-tree','-r','--name-only',base,'video-inputs').decode().splitlines()
+          photos=[f for f in files if pathlib.PurePosixPath(f).match('photo-*.jpg')]
+          assert len(photos)==1, 'Expected exactly one matching media file in base'
+          name=pathlib.PurePosixPath(photos[0]).name
+          grep=subprocess.run(['git','grep','-I','-F','-l',name,'HEAD','--'],capture_output=True)
+          assert grep.returncode==1, 'Tracked text contains a reference, or grep failed'
+          assert git('show',base+':.github/workflows/video.yml')==pathlib.Path('.github/workflows/video.yml').read_bytes()
+          print('PASS: isolated tracked-reference check and unchanged video workflow; no network calls from test')
+          print('Photo absent from checked branch:',not pathlib.Path(photos[0]).exists())
+          PY
