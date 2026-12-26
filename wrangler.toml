@@ -1,0 +1,18 @@
+name = "wise-agent-draft"
+main = "cloudflare-runtime.mjs"
+compatibility_date = "2026-12-26"
+workers_dev = false
+
+[triggers]
+crons = ["17 2 * * *", "*/15 * * * *"]
+
+[[rules]]
+type = "Text"
+globs = ["**/SKILLS.md"]
+fallthrough = true
+
+# Staging only: provision D1 on the Free plan and replace this placeholder.
+[[d1_databases]]
+binding = "DB"
+database_name = "wise-agent-draft"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
