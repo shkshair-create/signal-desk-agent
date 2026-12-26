@@ -80,3 +80,6 @@ Use `calendar: 2026-12-26 19:00 | 30 | Plan next video` (IST, minutes). Copy the
 
 ## Video render and artifact status
 Use `video status`, `render status`, or `upload status`. Reads the latest main-branch run of the public `video.yml` workflow and checks whether its GitHub video artifact is listed or expired. YouTube publishing is not tracked; a successful render or GitHub artifact is not a YouTube upload. No credentials or video workflow changes.
+
+## Clean link (upstream adaptation)
+Use `clean link: <http or https URL>` to remove common campaign parameters without visiting the link. Obvious signed or token-bearing links are refused unchanged. This narrow implementation is inspired by [ClearURLs](https://github.com/ClearURLs/Addon) (LGPL-3.0); no upstream code or rules were imported. It does not make a link safe or remove every tracking mechanism.

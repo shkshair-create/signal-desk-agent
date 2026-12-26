@@ -1,0 +1,37 @@
+name: Clean link isolated mocks
+on:
+  push:
+    branches: [clean-link-mock, main]
+    paths: ['clean_link.py', '.github/workflows/clean-link-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock tracking cleanup and owner routing
+        run: |
+          python3 - <<'PY'
+          import ast,pathlib,re,tempfile
+          from unittest.mock import Mock
+          from clean_link import clean_link
+          command='clean link: https://example.org/page?a=%2B&fbclid=mock&utm_source=x#part'
+          assert clean_link(command)=='https://example.org/page?a=%2B#part'
+          assert 'signed' in clean_link('clean link: https://example.org/p?X-Amz-Signature=fake')
+          assert 'Bhai' in clean_link('clean link: javascript:alert(1)')
+          s=pathlib.Path('.github/workflows/signal-desk.yml').read_text().split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          tree=ast.parse('\n'.join(l[10:] for l in s.splitlines()))
+          keep=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('telegram','telegram_command')]
+          with tempfile.TemporaryDirectory() as d:
+              root=pathlib.Path(d)
+              def update(i,owner):return {'update_id':i,'message':{'chat':{'id':owner,'type':'private'},'text':command}}
+              api=Mock(side_effect=[{'result':[update(1,43),update(2,42)]},{'ok':True}])
+              ns=dict(pathlib=Mock(Path=lambda name:root/name),re=re,api=api,clean_link=clean_link,E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'})
+              exec(compile(ast.Module(body=keep,type_ignores=[]),'<isolated>','exec'),ns)
+              assert ns['telegram']()==('clean_link',None)
+              assert api.call_count==2 and api.call_args.args[1]['text']==clean_link(command)
+          print('PASS: isolated tracking cleanup and signed-link safeguards and owner routing; no network calls')
+          PY
