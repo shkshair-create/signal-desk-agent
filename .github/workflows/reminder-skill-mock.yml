@@ -1,0 +1,49 @@
+name: Owner reminder isolated mocks
+on:
+  push:
+    branches: [reminder-skill-mock, main]
+    paths: ['owner_reminders.py', '.github/workflows/reminder-skill-mock.yml', '.github/workflows/signal-desk.yml']
+permissions:
+  contents: read
+jobs:
+  mocks:
+    if: github.repository == 'shkshair-create/signal-desk-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Mock reminder parsing, encrypted persistence and delivery
+        run: |
+          python3 - <<'PY'
+          import ast,datetime as dt,pathlib,re,tempfile
+          from unittest.mock import Mock
+          from owner_reminders import ReminderStore,parse_reminder,ZONE
+          now=dt.datetime(2026,12,26,18,30,tzinfo=ZONE)
+          due,note=parse_reminder('shaam 7 baje yaad dila: private mock note',now)
+          assert dt.datetime.fromtimestamp(due,ZONE).hour==19
+          assert dt.datetime.fromtimestamp(parse_reminder('reminder: 17:00',now)[0],ZONE).day==27
+          src=pathlib.Path('.github/workflows/signal-desk.yml').read_text()
+          code=src.split("python3 - <<'PY'\n",1)[1].split('          PY',1)[0]
+          t=ast.parse('\n'.join(x[10:] for x in code.splitlines()))
+          assert 'health-last-report.txt owner-reminders.enc; do' in src
+          keep=[n for n in t.body if isinstance(n,ast.FunctionDef) and n.name in ('telegram','telegram_command')]
+          with tempfile.TemporaryDirectory() as folder:
+              root=pathlib.Path(folder); p=root/'owner-reminders.enc'
+              store=ReminderStore(p,'1:mock')
+              store.add(1,due,note); store.add(1,due,note)
+              assert note.encode() not in p.read_bytes() and len(store.load())==1
+              send=Mock(side_effect=OSError('mock failure'))
+              when=dt.datetime.fromtimestamp(due,ZONE)
+              try:store.deliver(when,send)
+              except OSError:pass
+              assert len(store.load())==1
+              send=Mock();store.deliver(when,send);send.assert_called_once_with('Bhai, reminder: '+note)
+              assert store.load()==[]
+              update={'update_id':2,'message':{'chat':{'id':42,'type':'private'},'text':'reminder: 19:00 - private mock note'}}
+              api=Mock(side_effect=[{'result':[update]},{'ok':True}])
+              ns=dict(E={'TELEGRAM_BOT_TOKEN':'1:mock','TELEGRAM_CHAT_ID':'42'},pathlib=Mock(Path=lambda name:root/name),re=re,api=api)
+              exec(compile(ast.Module(body=keep,type_ignores=[]),'<isolated>','exec'),ns)
+              assert ns['telegram']()==('reminder_saved',None)
+              assert store.load()[0]['id']==2 and note.encode() not in p.read_bytes()
+          print('PASS: isolated reminder routing, rollover, encrypted state and retry; no network calls')
+          PY
