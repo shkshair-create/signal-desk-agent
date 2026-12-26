@@ -1,0 +1,17 @@
+name: Free-only mock checks
+on:
+  push:
+    branches: [main]
+    paths: ['free_only.py', 'test_free_only.py', '.github/workflows/signal-desk.yml', '.github/workflows/free-only-mock.yml', 'SKILLS.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mock-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Isolated mock providers; no credentials or Telegram
+        run: python3 -m unittest -v test_free_only.py
+        
