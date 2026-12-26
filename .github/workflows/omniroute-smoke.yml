@@ -2,28 +2,51 @@ name: OmniRoute isolated smoke test
 on:
   push:
     branches: [omniroute-smoke-only]
+    paths: ['.github/workflows/omniroute-smoke.yml']
 permissions: {}
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 10
     steps:
-      - name: Start OmniRoute and check its local models endpoint
+      - name: Run authenticated local inference
         run: |
           set -euo pipefail
-          trap 'docker rm -f omniroute-test >/dev/null 2>&1 || true' EXIT
-          docker run -d --name omniroute-test -p 127.0.0.1:20128:20128 cheaperinference/omniroute:latest
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'docker rm -f smoke-router smoke-ollama >/dev/null 2>&1 || true; docker network rm smoke-local >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+          docker pull ollama/ollama:latest
+          docker pull cheaperinference/omniroute:latest
+          docker network create --internal smoke-local >/dev/null
+          docker run -d --name smoke-ollama -e OLLAMA_NO_CLOUD=1 ollama/ollama:latest >/dev/null
           for i in $(seq 1 30); do
-            code=$(curl -s --max-time 3 -o /tmp/omniroute-models.json -w '%{http_code}' http://127.0.0.1:20128/v1/models || true)
-            if [ "$code" = 200 ] && jq -e '.data | type == "array"' /tmp/omniroute-models.json >/dev/null; then
-              echo 'PASS: OmniRoute /v1/models returned a model list; no inference requested.'
-              exit 0
-            fi
-            if [ "$code" = 401 ]; then
-              echo 'Router responded, but /v1/models requires authentication.'
-              exit 1
-            fi
-            sleep 3
+            if docker exec smoke-ollama ollama list >/dev/null 2>&1; then break; fi
+            sleep 2
           done
-          echo "Router did not return a model list (last status: $code)"
-          exit 1
+          docker exec smoke-ollama ollama pull llama3.2:1b
+          docker network connect --alias host.docker.internal smoke-local smoke-ollama
+          docker network disconnect bridge smoke-ollama
+          export INITIAL_PASSWORD=$(openssl rand -hex 32)
+          export JWT_SECRET=$(openssl rand -hex 32)
+          docker run -d --name smoke-router --network smoke-local -e INITIAL_PASSWORD -e JWT_SECRET -e REQUIRE_API_KEY=true cheaperinference/omniroute:latest >/dev/null
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' smoke-router)
+          base=http://$ip:20128
+          for i in $(seq 1 40); do
+            if curl -fsS --max-time 2 "$base/api/health" -o /dev/null 2>/dev/null; then break; fi
+            sleep 2
+          done
+          post() {
+            curl -fsS --max-time 60 -b "$tmp/cookies" -c "$tmp/cookies" -H "Origin: $base" -H 'Content-Type: application/json' --data-binary @- "$base/$1"
+          }
+          echo 'Initializing router login'
+          jq -cn '{password:env.INITIAL_PASSWORD}' | post api/auth/login >/dev/null
+          echo 'Configuring local Ollama provider'
+          provider=$(printf '%s' '{"type":"openai-compatible","apiType":"chat","name":"Local Ollama","prefix":"ollama","baseUrl":"http://host.docker.internal:11434/v1"}' | post api/provider-nodes | jq -er '.node.id')
+          jq -cn --arg p "$provider" '{provider:$p,name:"Local Ollama",apiKey:"ollama-local"}' | post api/providers >/dev/null
+          echo 'Creating ephemeral router key'
+          key=$(printf '%s' '{"name":"isolated smoke"}' | post api/keys | jq -er '.key | select(type == "string" and length > 0)')
+          printf 'Authorization: Bearer %s\n' "$key" > "$tmp/auth"
+          echo 'Requesting inference through OmniRoute'
+          curl -fsS --max-time 120 -H "@$tmp/auth" -H 'Content-Type: application/json' --data '{"model":"ollama/llama3.2:1b","messages":[{"role":"user","content":"Say hello in one short sentence."}],"max_tokens":48,"stream":false}' "$base/v1/chat/completions" -o "$tmp/result"
+          jq -e '.choices[0].message.content | strings | length > 0' "$tmp/result" >/dev/null
+          echo 'PASS: OmniRoute returned a nonempty completion from local Ollama llama3.2:1b.'
