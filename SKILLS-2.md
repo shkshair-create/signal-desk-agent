@@ -35,3 +35,6 @@ Run python3 daily_health.py --test (13 cases), then python3 -m unittest -v test_
 
 ## Scan retry
 Transient scan failures retry once. Rejected drafts are never retried. A scheduled scan without a reviewed result attempts an owner alert; an owner `/scan` receives its normal status reply. A separate recovery workflow retries failed jobs once for same-repository main-branch video dispatches and alerts the owner if recovery fails. The original video.yml is unchanged.
+
+## Telegram queue handling
+Each poll handles up to 50 updates in order, not just the newest message. The offset advances after each handled or intentionally ignored update. An unconfirmed reply stops the poll; later updates remain queued. A crash or failed state push can still cause a retry, so this is not exactly-once delivery.
