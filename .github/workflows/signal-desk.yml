@@ -351,7 +351,11 @@ jobs:
                status,_=handle(incoming.strip(),update_id)
                if measure:=globals().get('metric'):measure('replies')
               elif isinstance(msg.get('photo'),list) and msg['photo']:
-               try:description=describe_photo(msg['photo'],token,api,raw_api,watchdog)
+               try:
+                from signal_combo_skills import gemini_eyes
+                description=gemini_eyes(msg['photo'],msg.get('caption'),token,api,watchdog,
+                 free_project=bool(${{ vars.GEMINI_VISION_UNBILLED == 'true' && '1' || '0' }}),
+                 public_lookup=lambda topic:research_lookup(topic,raw_api))
                except Exception:description=None
                answer=description or 'Bhai, abhi photo samajh nahi paya. Free vision route ya usable photo available nahi thi.'
                receipt=api(url+'sendMessage',{'chat_id':int(owner),'text':answer,'link_preview_options':{'is_disabled':True}})
