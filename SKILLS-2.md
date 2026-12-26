@@ -68,3 +68,6 @@ Use `timezone: 2026-12-26 19:00 Asia/Kolkata -> Europe/London`. Uses the supplie
 
 ## DuckDuckGo research lookup
 Use `research: solar eclipse` or `duckduckgo: solar eclipse`. Returns a sourced DuckDuckGo Instant Answer excerpt and up to three unverified related leads, if available, plus the full DuckDuckGo results link. It does not crawl or independently corroborate claims. No keys or alternate search engine; do not search for private material.
+
+## Calculator (upstream adaptation)
+Use `calc: (12+3)/5` for bounded arithmetic with numbers, +, -, *, / and parentheses. Results are exact fractions where needed. No code evaluation, package installs, credentials or network. Inspired by the MIT-licensed [MCP Calculator](https://github.com/githejie/mcp-server-calculator), implemented locally.
