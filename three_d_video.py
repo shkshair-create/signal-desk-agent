@@ -10,12 +10,18 @@ SIZE = (1080, 1920)
 NAMES = 'start closeup sprint feet leap aerial landing street finish'.split()
 
 
+ORIGINALS = ["photo-0169ac92.jpg","photo-cc975b0d.jpg","photo-2e43bc4c.jpg","photo-17e87c15.jpg","photo-86cc227d.jpg","photo-1c8daec0.jpg","photo-1b8bb19d.jpg","photo-895956b0.jpg","photo-d9920e9e.jpg"]
+
+
 def render(folder, output):
     folder = Path(folder)
     frames = []
     for i, name in enumerate(NAMES, 1):
         matches = [p for p in folder.glob(f'{i:02d}_{name}.*')
                    if p.suffix.lower() in {'.jpg', '.jpeg', '.png'}]
+        original = folder / ORIGINALS[i-1]
+        if not matches and original.is_file():
+            matches = [original]
         if len(matches) != 1:
             raise ValueError(f'Expected one image for {i:02d}_{name}')
         frames.append(matches[0])
@@ -56,6 +62,7 @@ def selftest(output):
     v = result[0]
     if (v['width'],v['height']) != SIZE or v['codec_name'] != 'h264' or v['avg_frame_rate'] != '30/1' or int(v['nb_frames']) != 600 or float(v['duration']) != 20:
         raise ValueError('Expected 600 H.264 frames, 1080x1920, at 30 fps')
+    print(f"ffprobe: {v['duration']}s, {v['width']}x{v['height']}, {v['nb_frames']} frames")
     print('Verified: 20 seconds, 1080x1920, 30 fps, silent H.264')
 
 
