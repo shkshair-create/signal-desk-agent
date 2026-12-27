@@ -60,7 +60,36 @@ def fit_viewport(logical_size, screen_size):
     """
     w, h = logical_size
     sw, sh = screen_size
-    if not all(isfinite(v) and v > 0 for v in (w, h, sw, sh)):
-        raise ValueError('viewport dimensions must be finite and positive')
-    scale = min(sw / w, sh / h)
-    return scale, (sw - w * scale) / 2, (sh - h * scale) / 2
+
+
+def ease(t, kind='smoothstep'):
+    """Evaluate a named easing curve, clamping progress to [0, 1]."""
+    if not isfinite(t):
+        raise ValueError('Nonfinite progress')
+    t = min(1.0, max(0.0, t))
+    curves = {'linear': t, 'smoothstep': t*t*(3-2*t),
+              'in_quad': t*t, 'out_quad': t*(2-t),
+              'in_out_cubic': 4*t**3 if t < .5 else 1-4*(1-t)**3}
+    return curves[kind]
+
+
+def projectile(origin, velocity, seconds, gravity=980):
+    """Position and velocity at t under constant positive-down gravity."""
+    x,y = origin
+    vx,vy = velocity
+    if seconds < 0 or gravity < 0 or not all(map(isfinite,(x,y,vx,vy,seconds,gravity))):
+        raise ValueError('Expected finite inputs and nonnegative time and gravity')
+    return (x+vx*seconds, y+vy*seconds+.5*gravity*seconds**2), (vx,vy+gravity*seconds)
+
+
+def projectile_arc(origin, velocity, duration, segments=24, gravity=980):
+    """Return both endpoints and uniformly sampled intermediate positions."""
+    if type(segments) is not int or not 1 <= segments <= 4096:
+        raise ValueError('Expected 1 to 4096 segments')
+    return tuple(projectile(origin, velocity, duration*i/segments, gravity)[0]
+                 for i in range(segments+1))
+
+
+if __name__ == '__main__':
+    assert ease(.5, 'smoothstep') == .5 and ease(2, 'out_quad') == 1
+    assert projectile_arc((0,0),(4,-4),2,2,4) == ((0,0),(4,-2),(8,0))
