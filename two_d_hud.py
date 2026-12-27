@@ -1,16 +1,19 @@
 """Offline Pillow HUD; draw over a framebuffer and route screen-space taps."""
 from dataclasses import dataclass
 
+
 @dataclass(frozen=True)
 class Button:
     action: str
     label: str
     box: tuple
 
+
     def contains(self, point):
         x,y = point
         l,t,r,b = self.box
         return l <= x < r and t <= y < b
+
 
 @dataclass(frozen=True)
 class HUD:
@@ -21,11 +24,14 @@ class HUD:
     menu_title: str = ''
     menu: tuple = ()
 
+
     def buttons(self):
         return self.menu if self.menu_title else self.touch
 
+
     def tap(self, x, y):
         return next((b.action for b in reversed(self.buttons()) if b.contains((x,y))), None)
+
 
     def draw(self, image):
         from PIL import ImageDraw
@@ -49,6 +55,7 @@ class HUD:
             d.text(((l+r)//2,(t+bot)//2),b.label,fill='#ffffff',anchor='mm')
         return image
 
+
 if __name__ == '__main__':
     from PIL import Image
     img = Image.new('RGB',(160,100))
@@ -59,3 +66,35 @@ if __name__ == '__main__':
     paused = HUD(5,10,7,(b,),'Paused',(Button('resume','Resume',(20,40,95,90)),))
     assert paused.tap(100,50) is None and paused.tap(25,50) == 'resume'
     paused.draw(img)
+
+
+@dataclass
+class HUDAnimator:
+    """Presentation-only animation. Route taps through the current HUD."""
+    health: float = None
+    opacity: float = 0.0
+    rate: float = 9.0
+
+    def draw(self, image, hud, dt, visible=True):
+        from dataclasses import replace
+        from math import exp, isfinite
+        from PIL import Image
+        if not isfinite(dt) or dt < 0 or not isfinite(self.rate) or self.rate <= 0:
+            raise ValueError('Invalid elapsed time or animation speed')
+        weight = 1-exp(-dt*self.rate)
+        if self.health is None:
+            self.health = hud.health
+        self.health += (hud.health-self.health)*weight
+        self.opacity += (float(visible)-self.opacity)*weight
+        if self.opacity > 0:
+            overlay = image.copy()
+            replace(hud, health=self.health).draw(overlay)
+            image.paste(Image.blend(image,overlay,self.opacity))
+        return image
+
+
+if __name__ == '__main__':
+    animator = HUDAnimator()
+    animator.draw(Image.new('RGB',(160,100)), HUD(10,10,0), .1)
+    animator.draw(Image.new('RGB',(160,100)), HUD(0,10,0), .1, visible=False)
+    assert 0 < animator.health < 10 and 0 < animator.opacity < 1
